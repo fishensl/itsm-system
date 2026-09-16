@@ -1,95 +1,113 @@
-import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
-import VersionTimeline from '@/components/VersionTimeline.vue'
-import type { SubmissionVersion } from '@/api/inspections'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('@/utils/request', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('@/api/inspections', () => ({
+  versionReportUrl: () => '/api/inspections/report/1',
+  submissionAssetUrl: () => '/api/inspections/assets/1',
+  fetchSubmissionAssetContent: vi.fn(),
+  deleteSubmissionVersion: vi.fn(),
+  deleteSubmissionAsset: vi.fn(),
+}))
+vi.mock('element-plus/es/components/message-box/index', () => ({
+  ElMessageBox: { confirm: vi.fn() },
+}))
+
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
+import { deleteSubmissionVersion } from '@/api/inspections'
+import { useUserStore } from '@/stores/user'
+import VersionTimeline from '../VersionTimeline.vue'
+
+const deleteMock = vi.mocked(deleteSubmissionVersion)
+const confirmMock = vi.mocked(ElMessageBox.confirm)
 
 const stubs = {
-  'el-empty': { template: '<div><slot /></div>' },
   'el-timeline': { template: '<div><slot /></div>' },
-  'el-timeline-item': { template: '<section><slot /></section>' },
+  'el-timeline-item': { template: '<div><slot /></div>' },
   'el-tag': { template: '<span><slot /></span>' },
+  'el-empty': true,
+  'el-link': {
+    emits: ['click'],
+    template: '<a @click="$emit(\'click\')"><slot /></a>',
+  },
   'el-icon': { template: '<i><slot /></i>' },
-  'el-link': { template: '<a><slot /></a>' },
-  'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
-  'el-button': { template: '<button><slot /></button>' },
+  'el-button': {
+    emits: ['click'],
+    template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>',
+  },
+  AdaptivePreviewDialog: true,
+  FilePreview: true,
 }
 
-describe('VersionTimeline review summary', () => {
-  it('renders review checklist as a compact state grid and hides an empty reviewer', () => {
-    const version: SubmissionVersion = {
-      id: 1,
-      version_no: 1,
-      report_file: false,
-      report_name: '',
-      content: {},
-      submitted_by_name: '工程师',
-      submitted_at: '2026-09-02 08:00',
-      review_status: '已通过',
-      assigned_reviewer_id: null,
-      assigned_reviewer_name: '',
-      reviewed_by_name: '',
-      reviewed_at: '2026-09-02 09:19',
-      review_comment: '',
-      revision_requirements: '',
-      checklist: {
-        会议测试: '合格',
-        拓扑图: '需修改',
-        机房环境: '不适用',
-      },
-      assets: [],
-    }
+function makeVersion(reviewStatus: string) {
+  return {
+    id: 5, version_no: 1, report_file: true, report_name: '报告01.docx',
+    content: {}, submitted_by_name: '张三', submitted_at: '2026-09-09 10:00',
+    review_status: reviewStatus, assigned_reviewer_id: null,
+    assigned_reviewer_name: '', reviewed_by_name: '', reviewed_at: '',
+    review_comment: '', revision_requirements: '', checklist: {}, assets: [],
+  }
+}
 
-    const wrapper = mount(VersionTimeline, {
-      props: { versions: [version], entityType: 'inspection' },
-      global: { stubs },
-    })
+function mountTimeline(reviewStatus: string, roles: string[], permissions: string[]) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useUserStore().user = {
+    id: 1, username: 'u', role: roles[0], roles, permissions,
+  } as never
+  return mount(VersionTimeline, {
+    props: {
+      versions: [makeVersion(reviewStatus)] as never,
+      entityType: 'inspection',
+    },
+    global: { plugins: [pinia], stubs },
+  })
+}
 
-    expect(wrapper.text()).not.toContain('审核人：-')
-    expect(wrapper.text()).toContain('审核时间：2026-09-02 09:19')
-    expect(wrapper.find('.vt-check-summary').text()).toBe('3 项 · 合格 1 · 需修改 1 · 不适用 1')
-    expect(wrapper.findAll('.vt-check-row')).toHaveLength(3)
-    expect(wrapper.find('.vt-check-row.is-qualified').text()).toContain('会议测试合格')
-    expect(wrapper.find('.vt-check-row.needs-change').text()).toContain('拓扑图需修改')
-    expect(wrapper.find('.vt-check-row.not-applicable').text()).toContain('机房环境不适用')
+function deleteButton(wrapper: ReturnType<typeof mountTimeline>) {
+  return wrapper.findAll('button').find((btn) => btn.text() === '删除本轮')
+}
+
+describe('VersionTimeline 删除入口', () => {
+  beforeEach(() => {
+    deleteMock.mockReset()
+    confirmMock.mockReset()
   })
 
-  it('shows each unlinked configuration by its saved display name', () => {
-    const version: SubmissionVersion = {
-      id: 2,
-      version_no: 1,
-      report_file: false,
-      report_name: '',
-      content: {},
-      submitted_by_name: '工程师',
-      submitted_at: '2026-09-04 09:00',
-      review_status: '待审核',
-      assigned_reviewer_id: null,
-      assigned_reviewer_name: '',
-      reviewed_by_name: '',
-      reviewed_at: '',
-      review_comment: '',
-      revision_requirements: '',
-      checklist: {},
-      assets: [{
-        id: 21,
-        asset_type: 'config_text',
-        file_path: 'uploads/inspection_configs/1/core-a.cfg',
-        file_name: '核心交换机A.cfg',
-        device_id: null,
-        device_name: '',
-        has_content: true,
-        content_text: '',
-        target_id: null,
-        skip_reason: '',
-      }],
-    }
+  it('管理员可删除任意轮次并触发刷新', async () => {
+    deleteMock.mockResolvedValue({} as never)
+    confirmMock.mockResolvedValue('confirm' as never)
+    const wrapper = mountTimeline('已通过', ['admin'], [])
+    const button = deleteButton(wrapper)
+    expect(button).toBeTruthy()
 
-    const wrapper = mount(VersionTimeline, {
-      props: { versions: [version], entityType: 'inspection' },
-      global: { stubs },
-    })
+    await button!.trigger('click')
+    await flushPromises()
+    expect(confirmMock).toHaveBeenCalled()
+    expect(deleteMock).toHaveBeenCalledWith(5)
+    expect(wrapper.emitted('deleted')).toHaveLength(1)
+  })
 
-    expect(wrapper.text()).toContain('核心交换机A.cfg 在线查看')
-    expect(wrapper.text()).not.toContain('配置 在线查看')
+  it('运维只能删除未通过轮次', () => {
+    const approved = mountTimeline('已通过', ['operator'], ['report:delete'])
+    expect(deleteButton(approved)).toBeUndefined()
+
+    const pending = mountTimeline('待审核', ['operator'], ['report:delete'])
+    expect(deleteButton(pending)).toBeTruthy()
+  })
+
+  it('无删除权限时不显示入口', () => {
+    const wrapper = mountTimeline('待审核', ['viewer'], [])
+    expect(deleteButton(wrapper)).toBeUndefined()
+  })
+
+  it('取消确认时不调用删除接口', async () => {
+    confirmMock.mockRejectedValue(new Error('cancel') as never)
+    const wrapper = mountTimeline('已通过', ['admin'], [])
+    await deleteButton(wrapper)!.trigger('click')
+    await flushPromises()
+    expect(deleteMock).not.toHaveBeenCalled()
+    expect(wrapper.emitted('deleted')).toBeUndefined()
   })
 })

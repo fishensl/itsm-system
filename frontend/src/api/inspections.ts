@@ -215,6 +215,31 @@ export function formalReportUrl(filename: string) {
   return `/reports/${encodeURIComponent(filename)}`
 }
 
+/** 删除提交附件（含磁盘文件；管理员任意，运维仅未通过/非主引用重复件） */
+export function deleteSubmissionAsset(assetId: number) {
+  return request<{ asset_id: number; file_removed: boolean; replaced_with: string }>({
+    url: `/api/submissions/assets/${assetId}`,
+    method: 'DELETE',
+  })
+}
+
+/** 删除整轮提交（含附件文件与审核留痕） */
+export function deleteSubmissionVersion(versionId: number) {
+  return request<{ version_id: number; files_removed: number }>({
+    url: `/api/submissions/versions/${versionId}`,
+    method: 'DELETE',
+  })
+}
+
+/** 删除 static/uploads 下的报告文件（报告中心；同步清理数据库引用） */
+export function deleteUploadReport(path: string) {
+  return request<{ file_path: string; file_removed: boolean }>({
+    url: '/api/reports/upload-file',
+    method: 'DELETE',
+    data: { path },
+  })
+}
+
 export interface InspectionTaskOption {
   id: number
   title: string

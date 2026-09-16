@@ -9,6 +9,7 @@ import os
 from datetime import datetime
 
 from models import db, SubmissionVersion, SubmissionAsset
+from services.base import ServiceError, transaction
 from utils.constants import REVIEW_APPROVED, REVIEW_PENDING, REVIEW_REJECTED
 from utils.json_fields import dumps_json
 
@@ -169,6 +170,200 @@ def version_context(entity_type, entity_id):
             else:
                 customer_name = i.customer_rel.name if i.customer_rel else ''
     return customer_name, title
+
+
+# ==================== 删除与引用一致性 ====================
+
+def _upload_full_path(rel_path):
+    """相对 static 的上传文件绝对路径；越界/非法返回 None（兼容历史缺前缀路径）。"""
+    value = str(rel_path or '').replace('\\', '/').strip().lstrip('/')
+    if not value or '..' in value.split('/'):
+        return None
+    base = os.path.realpath(os.path.join('static', 'uploads'))
+    candidates = [os.path.join('static', value)]
+    if not value.startswith(('uploads/', 'static/')):
+        candidates.append(os.path.join(base, value))
+    for candidate in candidates:
+        full = os.path.realpath(candidate)
+        if full.startswith(base + os.sep):
+            return full
+    return None
+
+
+def _remove_upload_file(rel_path):
+    """删除上传文件（含清理 uuid 空目录）；文件不存在返回 False。"""
+    full = _upload_full_path(rel_path)
+    if not full or not os.path.isfile(full):
+        return False
+    try:
+        os.remove(full)
+        parent = os.path.dirname(full)
+        if len(os.path.basename(parent)) == 32:
+            try:
+                os.rmdir(parent)
+            except OSError:
+                pass
+    except OSError:
+        return False
+    return True
+
+
+def _version_entity(version):
+    from models import Inspection, Ticket
+    model = {'inspection': Inspection, 'ticket': Ticket}.get(version.entity_type)
+    return model.query.get(version.entity_id) if model else None
+
+
+def _entity_path_fields(entity):
+    """实体上可能承载报告路径的字段名（inspection 有 submitted_report/report_file）。"""
+    return tuple(field for field in ('submitted_report', 'report_file')
+                 if hasattr(entity, field))
+
+
+def _primary_paths(version, entity):
+    paths = {version.report_file or ''}
+    if entity is not None:
+        for field in _entity_path_fields(entity):
+            paths.add(getattr(entity, field) or '')
+    paths.discard('')
+    return paths
+
+
+def latest_report_path(version, exclude_asset_id=None):
+    """同版本最新的 report 附件路径（用于删除后的引用回退）。"""
+    candidates = [a for a in (version.assets or [])
+                  if a.asset_type == 'report' and a.file_path
+                  and a.id != exclude_asset_id]
+    if not candidates:
+        return ''
+    candidates.sort(key=lambda a: (a.created_at or datetime.min, a.id), reverse=True)
+    return candidates[0].file_path or ''
+
+
+@transaction
+def delete_asset(asset_id, *, is_admin=False):
+    """删除一条提交附件：磁盘文件 + 记录，并修正版本/实体引用。
+
+    非管理员仅能删除「未通过版本」或「非主引用」的重复件。
+    """
+    asset = SubmissionAsset.query.get(asset_id)
+    if not asset:
+        raise ServiceError('附件不存在或已删除')
+    version = asset.version_rel
+    if not version:
+        raise ServiceError('附件缺少所属提交版本')
+    entity = _version_entity(version)
+    asset_type = asset.asset_type or ''
+    file_name = asset.file_name or ''
+    file_path = asset.file_path or ''
+    is_primary = bool(file_path) and file_path in _primary_paths(version, entity)
+    if not is_admin and version.review_status == REVIEW_APPROVED and is_primary:
+        raise ServiceError('已通过版本的报告文件仅管理员可删除')
+
+    replacement = latest_report_path(version, exclude_asset_id=asset_id)
+    file_removed = _remove_upload_file(file_path)
+    db.session.delete(asset)
+    db.session.flush()
+    if version.report_file == file_path:
+        version.report_file = replacement
+    if entity is not None:
+        for field in _entity_path_fields(entity):
+            if getattr(entity, field) == file_path:
+                setattr(entity, field, replacement or version.report_file or '')
+    return {'asset_id': asset_id, 'asset_type': asset_type, 'file_name': file_name,
+            'file_path': file_path, 'file_removed': file_removed,
+            'replaced_with': replacement or ''}
+
+
+@transaction
+def delete_version(version_id, *, is_admin=False):
+    """删除整轮提交（附件文件 + 版本行 + 审核留痕），并修正实体引用。
+
+    非管理员仅能删除未通过的提交版本。
+    """
+    version = SubmissionVersion.query.get(version_id)
+    if not version:
+        raise ServiceError('提交版本不存在或已删除')
+    if not is_admin and version.review_status == REVIEW_APPROVED:
+        raise ServiceError('已通过的提交版本仅管理员可删除')
+    entity_type, entity_id = version.entity_type, version.entity_id
+    version_no = version.version_no
+    review_status = version.review_status or ''
+    entity = _version_entity(version)
+    paths = {version.report_file or ''}
+    paths.update(a.file_path or '' for a in (version.assets or []))
+    paths.discard('')
+    files_removed = sum(1 for path in paths if _remove_upload_file(path))
+    for asset in list(version.assets or []):
+        db.session.delete(asset)
+    db.session.delete(version)
+    db.session.flush()
+
+    remaining = (SubmissionVersion.query
+                 .filter_by(entity_type=entity_type, entity_id=entity_id)
+                 .order_by(SubmissionVersion.version_no.desc()).first())
+    fallback = ''
+    if remaining:
+        fallback = remaining.report_file or latest_report_path(remaining) or ''
+    if entity is not None:
+        for field in _entity_path_fields(entity):
+            if getattr(entity, field) in paths:
+                setattr(entity, field, fallback)
+        if remaining is None and hasattr(entity, 'review_status'):
+            entity.review_status = ''
+            if hasattr(entity, 'reviewer_id'):
+                entity.reviewer_id = None
+    return {'version_id': version_id, 'version_no': version_no,
+            'review_status': review_status, 'files_removed': files_removed,
+            'fallback_report': fallback}
+
+
+@transaction
+def delete_upload_file(rel_path, *, is_admin=False):
+    """删除 static/uploads 下的报告文件并清理全部数据库引用（报告中心用）。
+
+    非管理员仅能删除未被已通过版本/记录作为主引用的文件。
+    """
+    raw = str(rel_path or '').replace('\\', '/').strip().lstrip('/')
+    if not raw:
+        raise ServiceError('缺少文件路径')
+    if raw.startswith('static/'):
+        raw = raw[len('static/'):]
+    value = raw if raw.startswith('uploads/') else 'uploads/' + raw
+    variants = {value, value[len('uploads/'):]}
+    if not _upload_full_path(value):
+        raise ServiceError('文件路径不合法')
+
+    versions = SubmissionVersion.query.filter(
+        SubmissionVersion.report_file.in_(variants)).all()
+    assets = SubmissionAsset.query.filter(
+        SubmissionAsset.file_path.in_(variants)).all()
+    entity_refs = []
+    from models import Fault, Inspection, Ticket
+    for model in (Inspection, Ticket, Fault):
+        for field in _entity_path_fields(model):
+            column = getattr(model, field)
+            for row in model.query.filter(column.in_(variants)).all():
+                entity_refs.append((row, field))
+    is_primary = bool(entity_refs) or any(
+        v.review_status == REVIEW_APPROVED for v in versions)
+    if not is_admin and is_primary:
+        raise ServiceError('该文件已被已通过记录引用，仅管理员可删除')
+
+    file_removed = _remove_upload_file(value)
+    for asset in assets:
+        version = asset.version_rel
+        db.session.delete(asset)
+        if version and version.report_file in variants:
+            version.report_file = latest_report_path(version, exclude_asset_id=asset.id)
+    for version in versions:
+        if version.report_file in variants:
+            version.report_file = latest_report_path(version)
+    for row, field in entity_refs:
+        setattr(row, field, '')
+    db.session.flush()
+    return {'file_path': value, 'file_removed': file_removed,
+            'assets_removed': len(assets), 'versions_touched': len(versions)}
 
 
 def _version_payload(v):

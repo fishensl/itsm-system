@@ -65,7 +65,7 @@
       </template>
 
       <el-divider content-position="left">提交审核记录（每次上传 + 每轮审核）</el-divider>
-      <VersionTimeline :versions="versions" entity-type="inspection" />
+      <VersionTimeline :versions="versions" entity-type="inspection" @deleted="load" />
 
       <el-divider content-position="left">操作</el-divider>
       <div class="action-bar">

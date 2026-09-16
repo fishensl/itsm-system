@@ -18,6 +18,8 @@
               {{ v.review_status }}
             </el-tag>
             <el-tag v-else size="small" type="info">待审核</el-tag>
+            <el-button v-if="canDeleteVersion(v)" size="small" link type="danger" class="vt-del"
+              @click="confirmDeleteVersion(v)">删除本轮</el-button>
           </div>
           <div class="vt-content">
             <template v-if="v.content?.conclusion">
@@ -138,17 +140,51 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { Download, View, Share, CircleCheck, CircleClose } from '@element-plus/icons-vue'
 import AdaptivePreviewDialog from '@/components/AdaptivePreviewDialog.vue'
 import FilePreview from '@/components/FilePreview.vue'
 import type { SubmissionVersion, SubmissionAsset } from '@/api/inspections'
-import { versionReportUrl, submissionAssetUrl, fetchSubmissionAssetContent } from '@/api/inspections'
+import {
+  versionReportUrl, submissionAssetUrl, fetchSubmissionAssetContent,
+  deleteSubmissionVersion,
+} from '@/api/inspections'
+import { useUserStore } from '@/stores/user'
+import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
   versions: SubmissionVersion[]
   entityType: 'inspection' | 'ticket'
 }>()
+
+const emit = defineEmits<{ (e: 'deleted'): void }>()
+
+const user = useUserStore()
+const ui = useUiStore()
+const isAdmin = computed(() => Boolean(
+  user.user?.roles?.includes('admin') || user.user?.role === 'admin'))
+
+/** 管理员可删任意轮次；运维仅可删未通过的提交轮次。 */
+function canDeleteVersion(v: SubmissionVersion): boolean {
+  if (!user.hasPerm('report:delete')) return false
+  return isAdmin.value || v.review_status !== REVIEW_STATUS.APPROVED
+}
+
+async function confirmDeleteVersion(v: SubmissionVersion) {
+  try {
+    await ElMessageBox.confirm(
+      `删除第 ${v.version_no} 轮提交及其附件文件？该操作不可恢复。`,
+      '删除本轮提交', { type: 'warning' })
+  } catch { return }
+  try {
+    await deleteSubmissionVersion(v.id)
+    ui.toast('已删除本轮提交', 'success')
+    emit('deleted')
+  } catch (e) {
+    ui.toast((e as Error).message, 'error')
+  }
+}
 
 const ASSET_LABELS: Record<string, string> = {
   report: '巡检报告',
@@ -259,6 +295,7 @@ async function download(v: SubmissionVersion) {
 .vt-card.rejected { border-color: var(--el-color-danger-light-5); background: var(--el-color-danger-light-9); }
 .vt-card.approved { border-color: var(--el-color-success-light-5); }
 .vt-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.vt-head .vt-del { margin-left: auto; }
 .vt-no { font-weight: 600; font-size: 13px; }
 .vt-content { font-size: 12px; color: var(--el-text-color-regular); }
 .vt-row { display: flex; gap: 6px; margin: 2px 0; }

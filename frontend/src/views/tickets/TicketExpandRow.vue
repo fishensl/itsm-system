@@ -106,7 +106,7 @@
 
       <!-- 提交审核记录时间线 -->
       <el-divider content-position="left">提交审核记录（每次提交 + 每轮审核）</el-divider>
-      <VersionTimeline :versions="versions" entity-type="ticket" />
+      <VersionTimeline :versions="versions" entity-type="ticket" @deleted="load" />
 
       <!-- 合同例外审批（过期客户创建的工单） -->
       <template v-if="detail.status === TICKET_STATUS.CONTRACT_REVIEW">

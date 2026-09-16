@@ -24,6 +24,8 @@ export interface ReportRow {
     url: string
     size_display: string
     deletable: boolean
+    /** 上传目录文件：可经 /api/reports/upload-file 删除 */
+    upload_deletable?: boolean
   }>
 }
 

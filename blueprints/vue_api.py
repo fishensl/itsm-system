@@ -4072,6 +4072,81 @@ def api_ticket_report_download(version_id):
     return _send_report_file(v.report_file, download_name=download_name)
 
 
+@vue_api_bp.route('/api/submissions/assets/<int:asset_id>', methods=['DELETE'])
+@login_required
+@require_permission('report:delete')
+def api_submission_asset_delete(asset_id):
+    """删除一条提交附件（含磁盘文件），自动修正版本/记录引用并写审计。"""
+    from models import SubmissionAsset as _SA
+    from services.base import ServiceError
+    from services.submission_version_service import delete_asset
+    from utils.file_access_security import require_submission_access
+
+    asset = _SA.query.get_or_404(asset_id)
+    version = asset.version_rel
+    if not version:
+        return fail('附件缺少所属提交版本', 400)
+    require_submission_access(version)
+    entity_type, entity_id = version.entity_type, version.entity_id
+    target = f'{asset.asset_type or ""} {asset.file_name or asset.file_path or ""}'.strip()
+    try:
+        result = delete_asset(asset_id, is_admin=bool(current_user.is_admin))
+    except ServiceError as exc:
+        return fail(exc.message, 400)
+
+    from blueprints.vue_api_sys import audit_log
+    audit_log('submission:asset_delete', entity_type, entity_id,
+              f'删除提交附件 {target}')
+    return ok(result)
+
+
+@vue_api_bp.route('/api/submissions/versions/<int:version_id>', methods=['DELETE'])
+@login_required
+@require_permission('report:delete')
+def api_submission_version_delete(version_id):
+    """删除整轮提交（含附件文件与审核留痕），自动修正引用并写审计。"""
+    from models import SubmissionVersion as _SV
+    from services.base import ServiceError
+    from services.submission_version_service import delete_version
+    from utils.file_access_security import require_submission_access
+
+    version = _SV.query.get_or_404(version_id)
+    require_submission_access(version)
+    entity_type, entity_id = version.entity_type, version.entity_id
+    version_no, review_status = version.version_no, version.review_status or '未审核'
+    try:
+        result = delete_version(version_id, is_admin=bool(current_user.is_admin))
+    except ServiceError as exc:
+        return fail(exc.message, 400)
+
+    from blueprints.vue_api_sys import audit_log
+    audit_log('submission:version_delete', entity_type, entity_id,
+              f'删除第 {version_no} 轮提交（{review_status}）')
+    return ok(result)
+
+
+@vue_api_bp.route('/api/reports/upload-file', methods=['DELETE'])
+@login_required
+@require_permission('report:delete')
+def api_report_upload_file_delete():
+    """删除 static/uploads 下的报告文件并清理引用（报告中心列表用）。"""
+    from services.base import ServiceError
+    from services.submission_version_service import delete_upload_file
+
+    data = request.get_json(silent=True) or {}
+    rel_path = (data.get('path') or '').strip()
+    if not rel_path:
+        return fail('缺少文件路径', 400)
+    try:
+        result = delete_upload_file(rel_path, is_admin=bool(current_user.is_admin))
+    except ServiceError as exc:
+        return fail(exc.message, 400)
+
+    from blueprints.vue_api_sys import audit_log
+    audit_log('report:delete', 'report', None, f'删除上传报告文件 {rel_path}')
+    return ok(result)
+
+
 @require_op_token(external_required=True)
 def _send_report_file(rel_path, download_name=None):
     """安全下载 static/uploads/ 下的报告文件：realpath 校验防路径穿越。
@@ -4082,7 +4157,14 @@ def _send_report_file(rel_path, download_name=None):
     full = os.path.realpath(os.path.join('static', rel_path))
     base = os.path.realpath(os.path.join('static', 'uploads'))
     if not full.startswith(base + os.sep) or not os.path.isfile(full):
-        return fail('文件不存在', 404)
+        # 历史数据可能缺少 uploads/ 前缀（static/uploads/<rel> 真实存在）。
+        value = str(rel_path or '').replace('\\', '/').strip().lstrip('/')
+        alt = os.path.realpath(os.path.join(base, value))
+        if (value and not value.startswith(('uploads/', 'static/'))
+                and alt.startswith(base + os.sep) and os.path.isfile(alt)):
+            full = alt
+        else:
+            return fail('文件不存在', 404)
     resp = send_from_directory(os.path.dirname(full), os.path.basename(full), as_attachment=True)
     if download_name:
         resp.headers['Content-Disposition'] = \

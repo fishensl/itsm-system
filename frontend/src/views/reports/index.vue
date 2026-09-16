@@ -56,11 +56,14 @@ import type { PageResult } from '@/types'
 import {
   fetchReports, REPORT_TYPE_TAG, REPORT_TYPE_MAP, type ReportTab,
 } from '@/api/reports'
+import { deleteUploadReport } from '@/api/inspections'
 import { fetchCustomers } from '@/api/customers'
 import { useUiStore } from '@/stores/ui'
+import { useUserStore } from '@/stores/user'
 import { fetchEntityMeta, mergeFieldMeta, type EntityFieldMeta } from '@/api/meta'
 
 const ui = useUiStore()
+const user = useUserStore()
 
 const tab = ref<ReportTab>('all')
 const query = reactive<Record<string, unknown>>({
@@ -81,12 +84,32 @@ const STATUS_TAG: Record<string, 'primary' | 'success' | 'warning' | 'danger' | 
   '巡检报告': 'primary', '故障报告': 'danger',
 }
 
+/** 上传目录文件删除：URL → uploads 相对路径，确认后清理文件与全部引用 */
+async function confirmDeleteUploadFile(file: Record<string, unknown>) {
+  const url = String(file.url || '')
+  if (!url.startsWith('/api/reports/file/')) return
+  const relPath = decodeURIComponent(url.slice('/api/reports/file/'.length))
+  try {
+    await ElMessageBox.confirm(
+      `删除文件「${file.name}」？将同时清理记录引用，且不可恢复。`,
+      '删除文件', { type: 'warning' })
+  } catch { return }
+  try {
+    await deleteUploadReport(relPath)
+    ui.toast('文件已删除', 'success')
+    reload()
+  } catch (e) {
+    ui.toast((e as Error).message, 'error')
+  }
+}
+
 function reportCell(row: Record<string, any>): string | VNode {
   if (!row.has_report || !row.report_url) return h('span', { class: 'report-none' }, '无')
   const files = row.report_files?.length
     ? row.report_files
     : [{ name: row.report_name, url: row.report_url, size_display: row.size_display }]
-  return h('div', { class: 'report-cell' }, files.map((file: Record<string, string>) =>
+  const canDelete = user.hasPerm('report:delete')
+  return h('div', { class: 'report-cell' }, files.map((file: Record<string, any>) =>
     h('div', { class: 'report-file-item' }, [
       h('span', { class: 'report-name', title: file.name }, file.name),
       h('span', { class: 'report-size' }, file.size_display ? `（${file.size_display}）` : ''),
@@ -94,6 +117,12 @@ function reportCell(row: Record<string, any>): string | VNode {
         event.preventDefault()
         void downloadProtectedFile(file.url, file.name)
       } }, '下载'),
+      canDelete && file.upload_deletable
+        ? h('a', { class: 'report-delete', href: '#', onClick: (event: MouseEvent) => {
+          event.preventDefault()
+          void confirmDeleteUploadFile(file)
+        } }, '删除')
+        : null,
     ])))
 }
 
@@ -185,5 +214,6 @@ onMounted(() => {
 .report-name { font-family: var(--itsm-font-family); font-size: var(--itsm-font-sm); word-break: break-all; }
 .report-size { color: var(--itsm-text-muted); font-size: 12px; }
 .report-download { color: var(--el-color-primary); font-size: 12px; }
+.report-delete { color: var(--el-color-danger); font-size: 12px; margin-left: 8px; }
 .report-none { color: var(--itsm-text-muted); font-size: 12px; }
 </style>

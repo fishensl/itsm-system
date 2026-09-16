@@ -826,6 +826,8 @@ def _scan_report_files(date_from, date_to, customer_id, search):
                         'name': fname, 'url': url,
                         'size_display': f'{size / 1024:.1f} KB',
                         'deletable': d == REPORTS_DIR,
+                        # 上传目录文件由 /api/reports/upload-file 删除（引用同步清理）
+                        'upload_deletable': d != REPORTS_DIR,
                     }],
                     '_sort_dt': mtime,
                 })
