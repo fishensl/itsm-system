@@ -22,7 +22,7 @@ def test_review_and_return_use_frozen_execution_time():
     for content in (submitted, returned):
         assert '计划时间：**2026-09-07 至 2026-09-11' in content
         assert '实施结束：**2026-09-08 17:30' in content
-        assert '累计耗时：**7小时30分钟' in content
+        assert '累计耗时：**9小时' in content
         assert '累计人天：**1.00 人天' in content
         assert '任务期限' not in content
     assert returned.count('补充照片') == 1
@@ -53,7 +53,7 @@ def test_inspection_completed_field_order_and_start_hides_final_metrics():
         ('计划时间', '2026-09-07 至 2026-09-11'),
         ('巡检地点', '景德镇市水利局'), ('巡检工程师', '邱斌'),
         ('任务状态', '已完成'), ('实施开始', '2026-09-08 08:30'),
-        ('实施结束', '2026-09-08 17:30'), ('累计耗时', '7小时30分钟'),
+        ('实施结束', '2026-09-08 17:30'), ('累计耗时', '9小时'),
         ('累计人天', '1.00 人天'),
     ]
     task.status = C.TASK_RUNNING

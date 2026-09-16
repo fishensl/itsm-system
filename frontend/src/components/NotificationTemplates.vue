@@ -14,7 +14,7 @@ import request from '@/utils/request'
 type Template = { event_type: string; label: string; body: string; version: number }
 const items = ref<Template[]>([]), selected = ref(''), body = ref('{content}')
 const sampleTitle = '示例客户2026年第三季度巡检'
-const sampleContent = '计划时间：2026-09-07 至 2026-09-11\n巡检地点：示例客户\n巡检工程师：示例工程师\n任务状态：已完成\n实施开始：2026-09-08 08:30\n实施结束：2026-09-08 17:30\n累计耗时：7小时30分钟\n累计人天：0.94 人天'
+const sampleContent = '计划时间：2026-09-07 至 2026-09-11\n巡检地点：示例客户\n巡检工程师：示例工程师\n任务状态：已完成\n实施开始：2026-09-08 08:30\n实施结束：2026-09-08 17:30\n累计耗时：9小时\n累计人天：1.00 人天'
 const preview = computed(() => [sampleTitle, ...Array.from(new Set(body.value.split('{title}').join(sampleTitle).split('{content}').join(sampleContent).split('\n').map(s => s.trim()).filter(s => s && s !== sampleTitle)))].join('\n'))
 function select() { body.value = items.value.find(t => t.event_type === selected.value)?.body || '{content}' }
 async function load() { items.value = (await request<{ items: Template[] }>({ url: '/api/notify-templates' })).items; selected.value ||= items.value[0]?.event_type || ''; select() }

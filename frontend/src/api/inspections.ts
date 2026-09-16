@@ -2,6 +2,7 @@ import request from '@/utils/request'
 import { buildQueryUrl } from '@/utils/queryUrl'
 import type { PageResult } from '@/types'
 import type { AxiosProgressEvent } from 'axios'
+import type { TaskTimingSegments } from '@/api/taskSchedule'
 
 export interface SubmissionAsset {
   id: number
@@ -49,6 +50,12 @@ export interface Inspection {
   task_actual_end: string
   task_actual_duration: string
   task_actual_effort: number | null
+  task_departed_at: string
+  task_arrived_at: string
+  task_field_ended_at: string
+  task_returned_at: string
+  task_segments: TaskTimingSegments
+  task_missing_phases: string[]
   inspection_date: string
   overall_status: string
   review_status: string

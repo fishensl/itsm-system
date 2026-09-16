@@ -1,5 +1,8 @@
 <template>
   <div class="task-timeline">
+    <TimingBar :segments="task.segments" :status="task.status"
+      :actual-start="task.actual_start" :actual-end="task.actual_end" />
+
     <div v-for="node in nodes" :key="node.key" class="tl-node" :class="{ 'tl-done': !!node.value }">
       <span class="tl-dot" />
       <span class="tl-label">{{ node.label }}</span>
@@ -25,10 +28,6 @@
     </div>
 
     <div class="tl-summary">
-      <span>去程 {{ segments.travel_out_text || '-' }}</span>
-      <span>等待 {{ segments.wait_text || '-' }}</span>
-      <span>现场 {{ segments.work_text || '-' }}</span>
-      <span>返程 {{ segments.travel_back_text || '-' }}</span>
       <span class="tl-total">总跨度 {{ segments.total_text || '-' }}</span>
       <span class="tl-effort">{{ task.actual_effort ?? 0 }} 人天</span>
     </div>
@@ -38,6 +37,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import TimingBar from '@/components/TimingBar.vue'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import {

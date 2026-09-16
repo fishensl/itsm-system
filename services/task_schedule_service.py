@@ -5,7 +5,7 @@
 SSR 视图与 Vue API 均调用本函数，保证行为一致。
 """
 import re
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, time, timezone, timedelta, date
 
 from flask import current_app
 
@@ -24,7 +24,6 @@ from utils.constants import (
     TASK_TRANSITIONS,
 )
 from utils.business_time import (
-    business_seconds_local,
     field_person_days,
     format_duration,
 )
@@ -38,22 +37,43 @@ def local_now():
 
 
 _ACTIVE_TIMING_STATUSES = frozenset({TASK_RUNNING})
-def workday_duration_seconds(start, end):
-    """Return Beijing business-time seconds between two naive datetimes.
+_DAY_WINDOW_START = time(8, 30)
+_DAY_WINDOW_END = time(17, 30)
+_DAY_WINDOW_SECONDS = 9 * 60 * 60
 
-    Task timestamps are stored as Beijing-local naive datetimes. Only Monday
-    through Friday, 08:30-12:00 and 13:30-17:30, count toward task effort.
-    Public-holiday calendars are intentionally outside this baseline rule.
+
+def task_duration_seconds(start, end):
+    """实施耗时（北京本地 naive）。
+
+    - 同一天：``end - start`` 完整自然时长，不裁剪起止（07:06→15:50 = 8小时44分）；
+    - 跨天：首日计到 17:30，中间每天 08:30-17:30 计 9 小时（周末照计），
+      末日从 08:30 计到实际结束；空窗区间记 0；
+    - 边界缺失或 ``end < start`` 返回 ``None``，不臆造数据。
     """
-    return business_seconds_local(start, end)
+    if not start or not end or end < start:
+        return None
+    if start.date() == end.date():
+        return int((end - start).total_seconds())
+    total = 0
+    first_day_end = datetime.combine(start.date(), _DAY_WINDOW_END)
+    if first_day_end > start:
+        total += int((first_day_end - start).total_seconds())
+    day = start.date() + timedelta(days=1)
+    while day < end.date():
+        total += _DAY_WINDOW_SECONDS
+        day += timedelta(days=1)
+    last_day_start = datetime.combine(end.date(), _DAY_WINDOW_START)
+    if end > last_day_start:
+        total += int((end - last_day_start).total_seconds())
+    return total
 
 
 def task_actual_duration_seconds(task, now=None):
-    """Return execution time, frozen at submission rather than approval.
+    """实施耗时：``actual_start → actual_end``（执行中按 ``now``）。
 
     Only running tasks are calculated up to ``now``. Reviewing/returned/completed
     tasks use their frozen ``actual_end``. Tasks without a reliable start/end boundary
-    return ``None`` so historical manual effort can remain a fallback.
+    return ``None`` so no timing is invented.
     """
     if not task.actual_start:
         return None
@@ -62,7 +82,7 @@ def task_actual_duration_seconds(task, now=None):
         end = now or local_now()
     if not end:
         return None
-    return workday_duration_seconds(task.actual_start, end)
+    return task_duration_seconds(task.actual_start, end)
 
 
 def format_task_duration(seconds):

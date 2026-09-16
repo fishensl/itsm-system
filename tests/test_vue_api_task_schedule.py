@@ -17,8 +17,8 @@ def test_task_work_calendar_uses_published_holiday_source(admin_client):
     assert workdays['2026-02-14'] == '春节调休上班'
 
 
-def test_task_timing_payload_uses_workday_execution_window():
-    """实施耗时仍按工作时段折算；人天切换到自然日半天粒度。"""
+def test_task_timing_payload_uses_complete_same_day_duration():
+    """同日实施耗时为完整自然时长；人天为自然日半天粒度。"""
     from services.task_schedule_service import task_timing_payload
 
     task = InspectionTask(
@@ -27,8 +27,8 @@ def test_task_timing_payload_uses_workday_execution_window():
         actual_end=datetime(2026, 8, 24, 18, 0),
     )
     timing = task_timing_payload(task)
-    assert timing['actual_duration_hours'] == 7.5
-    assert timing['actual_duration_text'] == '7小时30分钟'
+    assert timing['actual_duration_hours'] == 10.0
+    assert timing['actual_duration_text'] == '10小时'
     # 单日 10 小时重叠 > 4 小时 → 1 人天（单日封顶）。
     assert timing['actual_effort'] == 1.0
     # 阶段未打点时字段为空并列出缺失项，总跨度按实际边界计算。
@@ -97,7 +97,7 @@ def test_legacy_review_end_uses_original_utc_submission(app):
         assert task_timing_payload(task)['actual_duration_hours'] == 1.5
 
 
-def test_task_timing_excludes_night_lunch_and_weekend():
+def test_task_timing_uses_cross_day_windows_and_counts_effort_by_natural_day():
     from services.task_schedule_service import task_timing_payload
 
     overnight = InspectionTask(
@@ -106,17 +106,19 @@ def test_task_timing_excludes_night_lunch_and_weekend():
         actual_end=datetime(2026, 8, 25, 10, 13),
     )
     timing = task_timing_payload(overnight)
-    assert timing['actual_duration_text'] == '8小时34分钟'
+    # 首日 09:09-17:30 = 8小时21分；末日 08:30-10:13 = 1小时43分。
+    assert timing['actual_duration_text'] == '10小时4分钟'
     # 自然日口径：两天都超过 4 小时 → 1.0 + 1.0。
     assert timing['actual_effort'] == 2.0
 
     eight_hours = InspectionTask(
-        title='跨午休八小时任务', status='已完成',
+        title='跨日八小时任务', status='已完成',
         actual_start=datetime(2026, 8, 24, 8, 30),
         actual_end=datetime(2026, 8, 25, 9, 0),
     )
     timing = task_timing_payload(eight_hours)
-    assert timing['actual_duration_text'] == '8小时'
+    # 首日 08:30-17:30 = 9小时；末日 08:30-09:00 = 30分钟。
+    assert timing['actual_duration_text'] == '9小时30分钟'
     # 按自然日仍跨两天，各记 1.0。
     assert timing['actual_effort'] == 2.0
 
@@ -126,9 +128,32 @@ def test_task_timing_excludes_night_lunch_and_weekend():
         actual_end=datetime(2026, 8, 31, 9, 30),     # Monday
     )
     timing = task_timing_payload(weekend)
-    assert timing['actual_duration_text'] == '2小时'
+    # 周五 16:30-17:30=1小时 + 周六/周日各 9小时 + 周一 08:30-09:30=1小时。
+    assert timing['actual_duration_text'] == '20小时'
     # 现场口径周末照计：周五、周六、周日、周一各 1.0。
     assert timing['actual_effort'] == 4.0
+
+
+def test_task_duration_windows_for_same_day_and_empty_cross_day_slots():
+    from services.task_schedule_service import task_duration_seconds
+
+    # 同日完整自然时长（开始早于 08:30、结束早于 17:30 不裁剪）。
+    assert task_duration_seconds(
+        datetime(2026, 9, 15, 7, 6), datetime(2026, 9, 15, 15, 50)
+    ) == 8 * 3600 + 44 * 60
+    # 同日结束晚于 17:30 也按实际。
+    assert task_duration_seconds(
+        datetime(2026, 9, 15, 16, 0), datetime(2026, 9, 15, 19, 0)
+    ) == 3 * 3600
+    # 跨天首日已过 17:30、末日早于 08:30 → 两段空窗记 0。
+    assert task_duration_seconds(
+        datetime(2026, 8, 28, 18, 0), datetime(2026, 8, 29, 7, 0)
+    ) == 0
+    # 缺边界/倒挂不造数。
+    assert task_duration_seconds(None, datetime(2026, 9, 15, 15, 50)) is None
+    assert task_duration_seconds(
+        datetime(2026, 9, 15, 15, 50), datetime(2026, 9, 15, 7, 6)
+    ) is None
 
 
 def _seed(app):

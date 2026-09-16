@@ -443,6 +443,11 @@ class TestInspectionUploadReportFlow:
         assert detail['task_deadline_period'] == '2026-08-24 至 2026-08-28'
         assert detail['task_actual_duration'] == expected_timing['actual_duration_text']
         assert detail['task_actual_effort'] == expected_timing['actual_effort']
+        # 阶段打点与分段随详情下发，供前端耗时图形条使用。
+        assert detail['task_departed_at'] == expected_timing['departed_at']
+        assert detail['task_returned_at'] == expected_timing['returned_at']
+        assert detail['task_segments'] == expected_timing['segments']
+        assert detail['task_missing_phases'] == expected_timing['missing_phases']
         assert [item['event'] for item in sent] == [
             'inspection_review_pending', 'inspection_status_changed']
         assert sent[-1]['title'] == '核心机房月度巡检任务'

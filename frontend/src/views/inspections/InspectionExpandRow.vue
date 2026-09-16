@@ -51,6 +51,11 @@
         <el-descriptions-item :label="label('created_at', '创建时间')">{{ detail.created_at }}</el-descriptions-item>
       </el-descriptions>
 
+      <div v-if="detail.task_segments" class="timing-bar-row">
+        <TimingBar :segments="detail.task_segments" :status="detail.task_status"
+          :actual-start="detail.task_actual_start" :actual-end="detail.task_actual_end" />
+      </div>
+
       <el-divider content-position="left">结论</el-divider>
       <p class="detail-text">{{ detail.conclusion || '-' }}</p>
 
@@ -92,6 +97,7 @@
 
 <script setup lang="ts">
 import NotificationHistory from '@/components/NotificationHistory.vue'
+import TimingBar from '@/components/TimingBar.vue'
 import { ref, watch, computed } from 'vue'
 import { useMobile } from '@/utils/useMobile'
 import VersionTimeline from '@/components/VersionTimeline.vue'
@@ -158,6 +164,7 @@ fetchEntityMeta('inspection').then((meta) => { metadata.value = meta })
 
 <style scoped>
 .expand-detail { padding: 4px 8px 8px; }
+.timing-bar-row { margin-top: 10px; }
 .detail-text { white-space: pre-wrap; word-break: break-all; font-size: 13px; margin: 0; }
 .review-comment { color: var(--el-color-danger); font-weight: 600; }
 .action-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
