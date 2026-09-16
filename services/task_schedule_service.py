@@ -82,7 +82,10 @@ def task_actual_duration_seconds(task, now=None):
         end = now or local_now()
     if not end:
         return None
-    return task_duration_seconds(task.actual_start, end)
+    # 按展示的分钟精度计算：卡片显示 "07:06" 时，秒级误差不得让耗时少一分钟。
+    return task_duration_seconds(
+        task.actual_start.replace(second=0, microsecond=0),
+        end.replace(second=0, microsecond=0))
 
 
 def format_task_duration(seconds):

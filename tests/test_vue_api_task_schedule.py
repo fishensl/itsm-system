@@ -156,6 +156,21 @@ def test_task_duration_windows_for_same_day_and_empty_cross_day_slots():
     ) is None
 
 
+def test_payload_duration_uses_displayed_minute_precision():
+    """卡片显示到分钟：秒级误差不能让耗时比展示时间少一分钟。"""
+    from services.task_schedule_service import task_timing_payload
+
+    task = InspectionTask(
+        title='秒级边界任务', status='已完成',
+        actual_start=datetime(2026, 9, 15, 7, 6, 42),
+        actual_end=datetime(2026, 9, 15, 15, 50, 21),
+    )
+    timing = task_timing_payload(task)
+    assert timing['actual_start'] == '2026-09-15 07:06'
+    assert timing['actual_end'] == '2026-09-15 15:50'
+    assert timing['actual_duration_text'] == '8小时44分钟'
+
+
 def _seed(app):
     with app.app_context():
         from services.task_schedule_service import local_now
