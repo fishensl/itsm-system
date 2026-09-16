@@ -1001,6 +1001,349 @@ def api_reports():
     items = rows[(page - 1) * page_size: page * page_size]
     return ok({'items': items, 'total': total, 'stats': stats})
 
+# ==================== 工时分析 ====================
+_WORKTIME_PERIODS = ('this_month', 'this_quarter', 'this_year')
+WORKTIME_TASK_LIMIT = 1000
+WORKTIME_MONTH_LIMIT = 36
+
+
+def _worktime_params():
+    """工时分析筛选项：GET 读 query string，POST 允许 JSON body 覆盖（导出）。"""
+    params = request.args.to_dict(flat=True)
+    if request.method == 'POST':
+        body = request.get_json(silent=True) or {}
+        for key in ('date_from', 'date_to', 'period', 'engineer_id', 'customer_id',
+                    'status', 'include_running'):
+            if body.get(key) not in (None, ''):
+                params[key] = body[key]
+    return params
+
+
+def _worktime_int(params, key):
+    try:
+        value = params.get(key)
+        return int(value) if value not in (None, '') else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _worktime_range(params):
+    """解析工时分析区间：自定义日期优先，其次 period，默认本季度。
+
+    返回 ``(start_date, end_date, error)``；error 非空时响应 400。
+    """
+    import calendar
+    from datetime import date
+
+    raw_from = str(params.get('date_from') or '').strip()
+    raw_to = str(params.get('date_to') or '').strip()
+    period = str(params.get('period') or '').strip()
+    if not raw_from and not raw_to:
+        today = date.today()
+        if period not in _WORKTIME_PERIODS:
+            period = 'this_quarter'
+        if period == 'this_month':
+            raw_from = today.replace(day=1).isoformat()
+            raw_to = today.replace(
+                day=calendar.monthrange(today.year, today.month)[1]).isoformat()
+        elif period == 'this_year':
+            raw_from = date(today.year, 1, 1).isoformat()
+            raw_to = date(today.year, 12, 31).isoformat()
+        else:
+            quarter_month = (today.month - 1) // 3 * 3 + 1
+            last_month = quarter_month + 2
+            raw_from = date(today.year, quarter_month, 1).isoformat()
+            raw_to = date(
+                today.year, last_month,
+                calendar.monthrange(today.year, last_month)[1]).isoformat()
+    try:
+        start = date.fromisoformat(raw_from) if raw_from else None
+        end = date.fromisoformat(raw_to) if raw_to else None
+    except ValueError:
+        return None, None, '时间范围格式不正确，应为 YYYY-MM-DD'
+    if start and end and start > end:
+        return None, None, '开始日期不能晚于结束日期'
+    return start, end, ''
+
+
+def _worktime_month_keys(start_date, end_date):
+    from datetime import date
+
+    keys = []
+    cursor = date(start_date.year, start_date.month, 1)
+    last = date(end_date.year, end_date.month, 1)
+    while cursor <= last:
+        keys.append(cursor.strftime('%Y-%m'))
+        cursor = date(cursor.year + cursor.month // 12, cursor.month % 12 + 1, 1)
+    return keys
+
+
+def _worktime_dataset(start_date, end_date, params):
+    """按“实际开始时间（出发/实施开始）”归属区间，构建工时分析数据集。
+
+    - 数据范围：主管部门收窄（复用任务数据角色）+ 客户范围过滤；
+    - 人天走自然日半天粒度（task_timing_payload 同一真源）；
+    - 进行中任务总跨度按 now 计算并标记 ``is_running``；
+    - 无任何阶段打点的任务标记 ``historical_estimate``（历史估算）。
+    """
+    from datetime import time as _time
+    from sqlalchemy import func as _func
+
+    from models import InspectionTask as _IT, Customer as _C, User as _U
+    from services.task_schedule_service import (
+        format_task_duration, local_now as _local_now,
+        task_field_bounds, task_timing_payload)
+    from utils.constants import TASK_RUNNING
+    from utils.customer_scope import apply_customer_scope
+
+    query = _IT.query
+    from blueprints.vue_api import _apply_task_scope
+    query, _scope = _apply_task_scope(query, current_user)
+    query = apply_customer_scope(query, _IT, current_user)
+
+    engineer_id = _worktime_int(params, 'engineer_id')
+    customer_id = _worktime_int(params, 'customer_id')
+    status = str(params.get('status') or '').strip()
+    include_running = str(params.get('include_running') or '1').lower() not in ('0', 'false')
+    if engineer_id:
+        query = query.filter(_IT.assigned_to_user_id == engineer_id)
+    if customer_id:
+        query = query.filter(_IT.customer_id == customer_id)
+    if status:
+        query = query.filter(_IT.status == status)
+    if not include_running:
+        query = query.filter(_IT.status != TASK_RUNNING)
+
+    effective_start = _func.coalesce(_IT.departed_at, _IT.actual_start)
+    if start_date:
+        query = query.filter(
+            effective_start >= datetime.combine(start_date, _time.min))
+    if end_date:
+        query = query.filter(effective_start < datetime.combine(
+            end_date + timedelta(days=1), _time.min))
+
+    tasks = query.order_by(effective_start.asc(), _IT.id.asc()).all()
+    customer_map = {c.id: c.name for c in _C.query.all()}
+    user_map = {u.id: (u.realname or u.username) for u in _U.query.all()}
+    timing_now = _local_now()
+
+    segment_keys = ('travel_out_seconds', 'wait_seconds', 'work_seconds',
+                    'travel_back_seconds', 'total_seconds')
+
+    def blank_bucket(**extra):
+        return {
+            'task_count': 0, 'person_days': 0.0,
+            **{key: 0 for key in segment_keys},
+            **extra,
+        }
+
+    def accumulate(bucket, row):
+        bucket['task_count'] += 1
+        for key in segment_keys:
+            bucket[key] += row[key] or 0
+        bucket['person_days'] += row['person_days']
+
+    rows = []
+    by_customer = {}
+    by_month = {}
+    for task in tasks:
+        timing = task_timing_payload(task, now=timing_now)
+        segments = timing['segments']
+        start, end = task_field_bounds(task, now=timing_now)
+        person_days = timing['actual_effort'] or 0
+        row = {
+            'id': task.id,
+            'title': task.title,
+            'customer_id': task.customer_id,
+            'customer_name': customer_map.get(task.customer_id, ''),
+            'engineer_id': task.assigned_to_user_id,
+            'engineer_name': user_map.get(task.assigned_to_user_id, ''),
+            'status': task.status,
+            'start_at': start.strftime('%Y-%m-%d %H:%M') if start else '',
+            'end_at': end.strftime('%Y-%m-%d %H:%M') if end else '',
+            'departed_at': timing['departed_at'],
+            'arrived_at': timing['arrived_at'],
+            'actual_start': timing['actual_start'],
+            'field_ended_at': timing['field_ended_at'],
+            'returned_at': timing['returned_at'],
+            'total_seconds': segments['total_seconds'],
+            'total_text': segments['total_text'],
+            'person_days': person_days,
+            'is_running': task.status == TASK_RUNNING,
+            'missing_phases': timing['missing_phases'],
+            'historical_estimate': not any(
+                getattr(task, key, None) for key in (
+                    'departed_at', 'arrived_at', 'field_ended_at', 'returned_at')),
+        }
+        for key in ('travel_out_seconds', 'wait_seconds', 'work_seconds',
+                    'travel_back_seconds', 'total_seconds'):
+            row[key] = segments[key]
+        rows.append(row)
+
+        customer_bucket = by_customer.setdefault(
+            task.customer_id, blank_bucket(
+                customer_id=task.customer_id,
+                customer_name=row['customer_name']))
+        accumulate(customer_bucket, row)
+        month_key = start.strftime('%Y-%m') if start else ''
+        if month_key:
+            month_bucket = by_month.setdefault(month_key, blank_bucket(month=month_key))
+            accumulate(month_bucket, row)
+
+    if start_date and end_date:
+        month_keys = _worktime_month_keys(start_date, end_date)
+        if len(month_keys) > WORKTIME_MONTH_LIMIT:
+            month_keys = sorted(by_month)
+    else:
+        month_keys = sorted(by_month)
+    by_month_rows = []
+    for key in month_keys:
+        bucket = by_month.get(key) or blank_bucket(month=key)
+        bucket['person_days'] = round(bucket['person_days'], 2)
+        bucket['total_text'] = format_task_duration(bucket['total_seconds'])
+        by_month_rows.append(bucket)
+
+    by_customer_rows = []
+    for bucket in sorted(by_customer.values(), key=lambda item: -item['total_seconds']):
+        bucket['person_days'] = round(bucket['person_days'], 2)
+        bucket['total_text'] = format_task_duration(bucket['total_seconds'])
+        by_customer_rows.append(bucket)
+
+    total_seconds = sum(row['total_seconds'] or 0 for row in rows)
+    totals = {
+        'task_count': len(rows),
+        'person_days': round(sum(row['person_days'] for row in rows), 2),
+        'total_seconds': total_seconds,
+        'total_text': format_task_duration(total_seconds),
+        'missing_phase_count': sum(bool(row['missing_phases']) for row in rows),
+        'running_count': sum(row['is_running'] for row in rows),
+    }
+    for key in segment_keys[:-1]:
+        totals[key] = sum(row[key] or 0 for row in rows)
+
+    truncated = len(rows) > WORKTIME_TASK_LIMIT
+    from blueprints.task_schedule import _engineers_with_tasks
+    from utils.customer_scope import customer_dropdown_options
+    options = {
+        'customers': [{'id': item['id'], 'name': item['name']}
+                      for item in customer_dropdown_options(current_user)],
+        'engineers': [{'id': u.id, 'name': u.realname or u.username}
+                      for u in _engineers_with_tasks()],
+    }
+    return {
+        'range': {
+            'date_from': start_date.isoformat() if start_date else '',
+            'date_to': end_date.isoformat() if end_date else '',
+        },
+        'totals': totals,
+        'by_customer': by_customer_rows,
+        'by_month': by_month_rows,
+        'tasks': rows[:WORKTIME_TASK_LIMIT],
+        'options': options,
+        'truncated': truncated,
+    }
+
+
+@vue_api_bp.route('/api/reports/worktime', methods=['GET'])
+@login_required
+@require_permission('dashboard:reports')
+def api_reports_worktime():
+    """巡检工时分析：四段耗时、人天、客户/月度汇总与任务明细。"""
+    params = _worktime_params()
+    start_date, end_date, error = _worktime_range(params)
+    if error:
+        return fail(error, 400)
+    return ok(_worktime_dataset(start_date, end_date, params))
+
+
+_WORKTIME_SUMMARY_HEADERS = (
+    '客户', '任务数', '去程耗时', '等待耗时', '现场耗时', '返程耗时', '总跨度', '人天')
+_WORKTIME_DETAIL_HEADERS = (
+    '任务', '客户', '工程师', '状态', '开始时间', '出发时间', '到达时间',
+    '开始实施', '现场结束', '返程结束', '去程耗时', '等待耗时', '现场耗时',
+    '返程耗时', '总跨度', '人天', '进行中', '缺失阶段', '历史估算')
+
+
+def _worktime_export_sheets(dataset):
+    from services.task_schedule_service import format_task_duration
+
+    summary_rows = []
+    for bucket in dataset['by_customer']:
+        summary_rows.append([
+            bucket['customer_name'], bucket['task_count'],
+            format_task_duration(bucket['travel_out_seconds']),
+            format_task_duration(bucket['wait_seconds']),
+            format_task_duration(bucket['work_seconds']),
+            format_task_duration(bucket['travel_back_seconds']),
+            bucket['total_text'], bucket['person_days'],
+        ])
+    detail_rows = []
+    for row in dataset['tasks']:
+        detail_rows.append([
+            row['title'], row['customer_name'], row['engineer_name'], row['status'],
+            row['start_at'], row['departed_at'], row['arrived_at'], row['actual_start'],
+            row['field_ended_at'], row['returned_at'],
+            format_task_duration(row['travel_out_seconds']),
+            format_task_duration(row['wait_seconds']),
+            format_task_duration(row['work_seconds']),
+            format_task_duration(row['travel_back_seconds']),
+            row['total_text'], row['person_days'],
+            '是' if row['is_running'] else '',
+            '、'.join(row['missing_phases']),
+            '是' if row['historical_estimate'] else '',
+        ])
+    return [
+        {'name': '客户汇总', 'headers': list(_WORKTIME_SUMMARY_HEADERS), 'rows': summary_rows},
+        {'name': '任务明细', 'headers': list(_WORKTIME_DETAIL_HEADERS), 'rows': detail_rows},
+    ]
+
+
+@vue_api_bp.route('/api/reports/worktime/export', methods=['POST'])
+@login_required
+@require_permission('dashboard:reports')
+def api_reports_worktime_export():
+    """导出工时分析 Excel（客户汇总 + 任务明细双 sheet），并写审计。"""
+    import base64
+
+    from utils.excel_export import cleanup_export_tmp, export_xlsx_sheets
+    from utils.export_audit import export_audit_detail
+
+    params = _worktime_params()
+    start_date, end_date, error = _worktime_range(params)
+    if error:
+        return fail(error, 400)
+    dataset = _worktime_dataset(start_date, end_date, params)
+
+    range_suffix = '_'.join(filter(None, [
+        dataset['range']['date_from'] or '最早',
+        dataset['range']['date_to'] or '最新',
+    ]))
+    tmp_path, download_name = export_xlsx_sheets(
+        _worktime_export_sheets(dataset),
+        filename=f'巡检工时分析_{range_suffix}.xlsx')
+    try:
+        with open(tmp_path, 'rb') as fh:
+            content = base64.b64encode(fh.read()).decode('ascii')
+    finally:
+        cleanup_export_tmp(tmp_path)
+
+    from blueprints.vue_api_sys import audit_log
+    audit_log(
+        'worktime:export', 'inspection_task', None,
+        export_audit_detail(
+            {
+                'date_from': dataset['range']['date_from'],
+                'date_to': dataset['range']['date_to'],
+                'customer_id': params.get('customer_id'),
+                'status': params.get('status'),
+            },
+            len(dataset['tasks']),
+            ['客户汇总', '任务明细'],
+        ))
+    return ok({'filename': download_name, 'content': content,
+               'count': len(dataset['tasks']), 'truncated': dataset['truncated']})
+
+
 # ==================== 巡检人员 ====================
 @vue_api_bp.route('/api/inspectors', methods=['GET'])
 @login_required
@@ -1712,6 +2055,80 @@ def api_task_schedule_update(task_id):
     return ok(None)
 
 
+def _parse_task_phase_time(raw):
+    """解析 datetime-local/日期文本为北京本地 naive；无法识别返回 None。"""
+    from datetime import datetime as _dt
+    if isinstance(raw, _dt):
+        return raw.replace(tzinfo=None)
+    text = str(raw or '').strip().replace(' ', 'T')
+    for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%d'):
+        try:
+            return _dt.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+@vue_api_bp.route('/api/task-schedule/<int:task_id>/phase', methods=['POST'])
+@login_required
+@require_permission('task:schedule')
+def api_task_schedule_phase(task_id):
+    """任务阶段打点：出发/到达现场/现场结束/返程结束，支持补录与清除。
+
+    不改变任务状态机；顺序倒挂返回 400，写入后同步存储人天并写审计。
+    """
+    from models import InspectionTask as _IT
+    from blueprints.task_schedule import local_now
+    from services.task_schedule_service import (
+        PHASE_CODES, PHASE_FIELDS, recompute_task_effort, task_timing_payload)
+
+    task = _IT.query.get_or_404(task_id)
+    data = request.get_json(silent=True) or {}
+    phase = (data.get('phase') or '').strip()
+    column = PHASE_CODES.get(phase)
+    if not column:
+        return fail('phase 必须为 depart/arrive/field_end/return', 400)
+    label = dict(PHASE_FIELDS)[column]
+
+    occurred_raw = data.get('occurred_at')
+    clear = bool(data.get('clear')) or (
+        'occurred_at' in data and not str(occurred_raw or '').strip())
+    if clear:
+        value = None
+    elif occurred_raw is None:
+        value = local_now()
+    else:
+        value = _parse_task_phase_time(occurred_raw)
+        if value is None:
+            return fail('时间格式不正确，应为 YYYY-MM-DD HH:mm', 400)
+
+    old_value = getattr(task, column)
+    setattr(task, column, value)
+
+    # 顺序校验：出发 ≤ 到达 ≤ 开始实施 ≤ 现场结束 ≤ 返程结束（缺失节点跳过）。
+    last_label, last_value = None, None
+    for name, item in (
+            ('出发', task.departed_at), ('到达现场', task.arrived_at),
+            ('开始实施', task.actual_start), ('现场结束', task.field_ended_at),
+            ('返程结束', task.returned_at)):
+        if item is None:
+            continue
+        if last_value is not None and item < last_value:
+            db.session.rollback()
+            return fail(f'阶段时间顺序不正确：{name}不能早于{last_label}', 400)
+        last_label, last_value = name, item
+
+    recompute_task_effort(task)
+    db.session.commit()
+
+    from blueprints.vue_api_sys import audit_log
+    old_text = old_value.strftime('%Y-%m-%d %H:%M') if old_value else '空'
+    new_text = value.strftime('%Y-%m-%d %H:%M') if value else '空'
+    audit_log('task:phase', 'inspection_task', task.id,
+              f'任务「{task.title}」阶段「{label}」：{old_text} → {new_text}')
+    return ok(task_timing_payload(task))
+
+
 @vue_api_bp.route('/api/task-schedule/<int:task_id>/contract-review', methods=['POST'])
 @login_required
 def api_task_schedule_contract_review(task_id):
@@ -1868,7 +2285,7 @@ def api_task_schedule_export():
     from datetime import date as _date
 
     from blueprints.task_schedule import (
-        EXCEL_HEADERS,
+        TASK_EXPORT_HEADERS,
         _apply_filters,
         _base_query,
         TASK_STATUS_EXCEL_COLUMN_STYLES,
@@ -1930,7 +2347,7 @@ def api_task_schedule_export():
         if start_raw or end_raw else '_全部时间'
     )
     tmp_path, download_name = export_xlsx(
-        EXCEL_HEADERS,
+        TASK_EXPORT_HEADERS,
         rows,
         filename=f'任务安排_任务期限{range_suffix}.xlsx',
         sheet_name='成员分工安排表',

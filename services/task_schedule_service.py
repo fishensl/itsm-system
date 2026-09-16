@@ -25,8 +25,8 @@ from utils.constants import (
 )
 from utils.business_time import (
     business_seconds_local,
+    field_person_days,
     format_duration,
-    person_days,
 )
 
 _BEIJING = timezone(timedelta(hours=8))
@@ -71,11 +71,88 @@ def format_task_duration(seconds):
 
 
 def task_actual_effort(task, now=None):
-    """Actual person-days derived from workday time (8 hours/person-day)."""
-    seconds = task_actual_duration_seconds(task, now=now)
-    if seconds is None:
+    """实际人天（自然日半天粒度现场口径）。
+
+    阶段打点优先：``start = departed_at or actual_start``；
+    ``end = returned_at or field_ended_at or actual_end``（执行中按 ``now``）。
+    无可靠边界时回退历史存储值；工单 ``person_days`` 口径不受影响。
+    """
+    return task_field_effort(task, now=now)
+
+
+def task_field_bounds(task, now=None):
+    """现场工时跨度边界（北京本地 naive）。
+
+    阶段打点优先，缺失时按历史链回退：
+    ``start: departed_at → actual_start``；
+    ``end: returned_at → field_ended_at → actual_end → 执行中按 now``。
+    """
+    start = task.departed_at or task.actual_start
+    end = task.returned_at or task.field_ended_at or task.actual_end
+    if not end and start and task.status in _ACTIVE_TIMING_STATUSES:
+        end = now or local_now()
+    return start, end
+
+
+def task_field_effort(task, now=None):
+    """现场人天（自然日半天粒度）；无边界时回退历史存储值。"""
+    start, end = task_field_bounds(task, now=now)
+    days = field_person_days(start, end)
+    if days is None:
         return task.actual_effort
-    return person_days(seconds)
+    return days
+
+
+def recompute_task_effort(task, now=None):
+    """按当前边界重算并写回 ``actual_effort`` 存储列。
+
+    列表 KPI 直接汇总存储列，状态转换/阶段打点后必须同步；读时 payload
+    仍会独立重算，因此补打阶段后无需回写也会即时生效。
+    """
+    task.actual_effort = task_field_effort(task, now=now)
+    return task.actual_effort
+
+
+PHASE_FIELDS = (
+    ('departed_at', '出发'),
+    ('arrived_at', '到达现场'),
+    ('field_ended_at', '现场结束'),
+    ('returned_at', '返程结束'),
+)
+PHASE_CODES = {
+    'depart': 'departed_at',
+    'arrive': 'arrived_at',
+    'field_end': 'field_ended_at',
+    'return': 'returned_at',
+}
+
+
+def _format_phase(value):
+    return value.strftime('%Y-%m-%d %H:%M') if value else ''
+
+
+def _phase_segment_seconds(start, end):
+    """两个时间点之间的自然秒数；缺失或倒挂返回 None。"""
+    if not start or not end or end < start:
+        return None
+    return int((end - start).total_seconds())
+
+
+def _timing_segments(task, now=None):
+    start, end = task_field_bounds(task, now=now)
+    values = {
+        'travel_out': (task.departed_at, task.arrived_at),
+        'wait': (task.arrived_at, task.actual_start),
+        'work': (task.actual_start, task.field_ended_at),
+        'travel_back': (task.field_ended_at, task.returned_at),
+        'total': (start, end),
+    }
+    segments = {}
+    for key, (seg_start, seg_end) in values.items():
+        seconds = _phase_segment_seconds(seg_start, seg_end)
+        segments[f'{key}_seconds'] = seconds
+        segments[f'{key}_text'] = format_task_duration(seconds) if seconds is not None else ''
+    return segments
 
 
 def format_task_period(start, end):
@@ -91,14 +168,27 @@ def format_task_period(start, end):
     return ''
 
 
+_EMPTY_SEGMENTS = {
+    'travel_out_seconds': None, 'travel_out_text': '',
+    'wait_seconds': None, 'wait_text': '',
+    'work_seconds': None, 'work_text': '',
+    'travel_back_seconds': None, 'travel_back_text': '',
+    'total_seconds': None, 'total_text': '',
+}
+
+
 def task_timing_payload(task, now=None):
-    """序列化合同时效、任务期限和实施时效的统一契约。"""
+    """序列化合同时效、任务期限、实施时效与阶段打点的统一契约。"""
     if not task:
         return {
             'contract_period_text': '', 'task_deadline_text': '',
             'actual_start': '', 'actual_end': '',
             'actual_duration_hours': None, 'actual_duration_text': '',
             'actual_effort': None,
+            'departed_at': '', 'arrived_at': '',
+            'field_ended_at': '', 'returned_at': '',
+            'segments': dict(_EMPTY_SEGMENTS),
+            'missing_phases': [],
         }
     seconds = task_actual_duration_seconds(task, now=now)
     return {
@@ -106,19 +196,22 @@ def task_timing_payload(task, now=None):
             task.planned_start, task.planned_end),
         'task_deadline_text': format_task_period(
             task.scheduled_start, task.scheduled_end),
-        'actual_start': (
-            task.actual_start.strftime('%Y-%m-%d %H:%M')
-            if task.actual_start else ''
-        ),
-        'actual_end': (
-            task.actual_end.strftime('%Y-%m-%d %H:%M')
-            if task.actual_end else ''
-        ),
+        'actual_start': _format_phase(task.actual_start),
+        'actual_end': _format_phase(task.actual_end),
+        'departed_at': _format_phase(task.departed_at),
+        'arrived_at': _format_phase(task.arrived_at),
+        'field_ended_at': _format_phase(task.field_ended_at),
+        'returned_at': _format_phase(task.returned_at),
         'actual_duration_hours': (
             round(seconds / 3600, 2) if seconds is not None else None
         ),
         'actual_duration_text': format_task_duration(seconds),
-        'actual_effort': task_actual_effort(task, now=now),
+        'actual_effort': task_field_effort(task, now=now),
+        'segments': _timing_segments(task, now=now),
+        'missing_phases': [
+            label for key, label in PHASE_FIELDS
+            if not getattr(task, key, None)
+        ],
     }
 
 
@@ -353,7 +446,7 @@ def import_task_excel(file_storage, user):
                 if effort is not None:
                     existing.estimated_effort = effort
                 if existing.actual_start and existing.actual_end:
-                    existing.actual_effort = task_actual_effort(existing)
+                    recompute_task_effort(existing)
                 elif actual_effort is not None:
                     existing.actual_effort = actual_effort
                 existing.dispatched_by = existing.dispatched_by or user.id
@@ -389,7 +482,7 @@ def import_task_excel(file_storage, user):
                     created_by=(user.realname or user.username),
                 )
                 if task.actual_start and task.actual_end:
-                    task.actual_effort = task_actual_effort(task)
+                    recompute_task_effort(task)
                 db.session.add(task)
                 created += 1
 
@@ -488,7 +581,7 @@ def apply_task_status(task, new_status, allow_reopen=False,
                 if not task.actual_start or submitted_local >= task.actual_start:
                     task.actual_end = submitted_local
         if task.actual_end:
-            task.actual_effort = task_actual_effort(task, now=now)
+            recompute_task_effort(task, now=now)
     return task
 
 

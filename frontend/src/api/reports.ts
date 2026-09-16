@@ -66,3 +66,90 @@ export const REPORT_TYPE_TAG: Record<string, 'primary' | 'success' | 'warning' |
   ticket: 'warning',
   file: 'success',
 }
+
+// ==================== 工时分析 ====================
+
+export interface WorktimeTask {
+  id: number
+  title: string
+  customer_id: number
+  customer_name: string
+  engineer_id: number | null
+  engineer_name: string
+  status: string
+  start_at: string
+  end_at: string
+  departed_at: string
+  arrived_at: string
+  actual_start: string
+  field_ended_at: string
+  returned_at: string
+  travel_out_seconds: number | null
+  wait_seconds: number | null
+  work_seconds: number | null
+  travel_back_seconds: number | null
+  total_seconds: number | null
+  total_text: string
+  person_days: number
+  is_running: boolean
+  missing_phases: string[]
+  historical_estimate: boolean
+}
+
+export interface WorktimeBucket {
+  task_count: number
+  person_days: number
+  travel_out_seconds: number
+  wait_seconds: number
+  work_seconds: number
+  travel_back_seconds: number
+  total_seconds: number
+  total_text: string
+}
+
+export interface WorktimeCustomerBucket extends WorktimeBucket {
+  customer_id: number
+  customer_name: string
+}
+
+export interface WorktimeMonthBucket extends WorktimeBucket {
+  month: string
+}
+
+export interface WorktimeData {
+  range: { date_from: string; date_to: string }
+  totals: WorktimeBucket & {
+    missing_phase_count: number
+    running_count: number
+  }
+  by_customer: WorktimeCustomerBucket[]
+  by_month: WorktimeMonthBucket[]
+  tasks: WorktimeTask[]
+  options: {
+    customers: Array<{ id: number; name: string }>
+    engineers: Array<{ id: number; name: string }>
+  }
+  truncated: boolean
+}
+
+export interface WorktimeQuery {
+  period?: string
+  date_from?: string
+  date_to?: string
+  customer_id?: number | null
+  engineer_id?: number | null
+  status?: string
+  include_running?: string
+}
+
+export function fetchWorktime(params: WorktimeQuery) {
+  return request<WorktimeData>({ url: '/api/reports/worktime', method: 'GET', params })
+}
+
+export function exportWorktime(data: WorktimeQuery) {
+  return request<{ filename: string; content: string; count: number; truncated: boolean }>({
+    url: '/api/reports/worktime/export',
+    method: 'POST',
+    data,
+  })
+}

@@ -558,8 +558,17 @@ INSPECTION_TASK_FIELDS = (
     F('actual_duration_text', '实施耗时', width=120),
     F('estimated_effort', '预计工时', data_type='number', width=90),
     F('actual_effort', '实际人天', data_type='number', width=90),
+    F('departed_at', '出发时间', data_type='datetime', width=140, group='task_timing'),
+    F('arrived_at', '到达时间', data_type='datetime', width=140, group='task_timing'),
+    F('field_ended_at', '现场结束', data_type='datetime', width=140, group='task_timing'),
+    F('returned_at', '返程结束', data_type='datetime', width=140, group='task_timing'),
     F('source', '来源', width=100),
     F('remark', '备注', min_width=160),
+)
+# 看板列表不默认展示阶段打点；阶段时间只在详情/时间线按需呈现。
+INSPECTION_TASK_LIST = tuple(
+    item.key for item in INSPECTION_TASK_FIELDS
+    if item.key not in ('departed_at', 'arrived_at', 'field_ended_at', 'returned_at')
 )
 
 TASK_TEMPLATE_FIELDS = (
@@ -829,7 +838,7 @@ ENTITY_SCHEMAS = {
     }),
     'inspection_task': EntitySchema('inspection_task', '巡检任务', 'inspection:view',
                                     INSPECTION_TASK_FIELDS, {
-        'list': tuple(item.key for item in INSPECTION_TASK_FIELDS),
+        'list': INSPECTION_TASK_LIST,
         'detail': tuple(item.key for item in INSPECTION_TASK_FIELDS),
         'form': ('title', 'priority', 'task_type', 'customer_name', 'assigned_to',
                  'planned_start', 'planned_end', 'scheduled_start', 'scheduled_end',
@@ -931,7 +940,7 @@ ENTITY_SCHEMAS = {
     'contract_inspection_task': EntitySchema(
         'contract_inspection_task', '合同巡检任务', 'contract_auto:manage',
         INSPECTION_TASK_FIELDS, {
-            'list': tuple(item.key for item in INSPECTION_TASK_FIELDS),
+            'list': INSPECTION_TASK_LIST,
             'detail': tuple(item.key for item in INSPECTION_TASK_FIELDS),
         }),
     'contract_auto_contract': EntitySchema(

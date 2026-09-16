@@ -119,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight } from '@element-plus/icons-vue'
 import * as echarts from 'echarts/core'
@@ -128,6 +128,7 @@ import { TooltipComponent, LegendComponent } from 'echarts/components'
 import { SVGRenderer } from 'echarts/renderers'
 import { fetchDashboard, type DashboardData } from '@/api/auth'
 import { OVERALL_STATUS_TAG } from '@/utils/status'
+import { useEcharts } from '@/utils/useEcharts'
 
 echarts.use([PieChart, TooltipComponent, LegendComponent, SVGRenderer])
 
@@ -137,7 +138,6 @@ const data = ref<DashboardData | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const pieRef = ref<HTMLElement>()
-let pieChart: echarts.ECharts | null = null
 
 // 设备类型分布：前 8 类 + 其余合并「其他」
 const hasDeviceData = computed(() => {
@@ -154,38 +154,31 @@ const pieData = computed(() => {
   return top
 })
 
-function renderPie() {
-  if (!pieRef.value || !pieData.value.length) return
-  if (!pieChart) {
-    pieChart = echarts.init(pieRef.value)
-  }
-  pieChart.setOption({
-    tooltip: { trigger: 'item', formatter: '{b}：{c} 台（{d}%）' },
-    legend: {
-      orient: 'vertical',
-      right: 4,
-      top: 'middle',
-      type: 'scroll',
-      maxHeight: 180,
-      textStyle: { fontSize: 12 },
-    },
-    series: [{
-      type: 'pie',
-      radius: ['42%', '70%'],
-      center: ['36%', '50%'],
-      avoidLabelOverlap: true,
-      itemStyle: { borderRadius: 4, borderColor: 'var(--itsm-card-bg)', borderWidth: 1 },
-      label: { show: false },
-      data: pieData.value,
-    }],
-  })
-}
+const pieOption = computed(() => ({
+  tooltip: { trigger: 'item', formatter: '{b}：{c} 台（{d}%）' },
+  legend: {
+    orient: 'vertical',
+    right: 4,
+    top: 'middle',
+    type: 'scroll',
+    maxHeight: 180,
+    textStyle: { fontSize: 12 },
+  },
+  series: [{
+    type: 'pie',
+    radius: ['42%', '70%'],
+    center: ['36%', '50%'],
+    avoidLabelOverlap: true,
+    itemStyle: { borderRadius: 4, borderColor: 'var(--itsm-card-bg)', borderWidth: 1 },
+    label: { show: false },
+    data: pieData.value,
+  }],
+}))
 
-function renderAll() {
-  renderPie()
-}
-
-watch(pieData, () => nextTick(renderPie))
+// 自动处理初始化、resize、暗色重绘与销毁
+const { render: renderPie } = useEcharts(pieRef, () => pieOption.value, {
+  show: () => hasDeviceData.value,
+})
 
 onMounted(async () => {
   loading.value = true
@@ -196,14 +189,7 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-  nextTick(renderAll)
-})
-
-onBeforeUnmount(() => {
-  if (pieChart) {
-    pieChart.dispose()
-    pieChart = null
-  }
+  nextTick(renderPie)
 })
 
 const go = (url: string) => {

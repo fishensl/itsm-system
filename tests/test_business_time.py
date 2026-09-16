@@ -5,6 +5,7 @@ import pytest
 from utils.business_time import (
     business_seconds,
     business_seconds_local,
+    field_person_days,
     format_duration,
     overlap_seconds,
     person_days,
@@ -69,3 +70,41 @@ def test_overlap_duration_and_person_days_helpers():
     assert person_days(4 * 3600) == 0.5
     with pytest.raises(ValueError):
         person_days(1, hours_per_day=0)
+
+
+def test_field_person_days_uses_natural_day_half_day_granularity():
+    # 2 小时 → 0.5；恰好 4 小时仍为 0.5（含 4 小时边界）。
+    assert field_person_days(
+        datetime(2026, 8, 24, 9, 0), datetime(2026, 8, 24, 11, 0)) == 0.5
+    assert field_person_days(
+        datetime(2026, 8, 24, 12, 0), datetime(2026, 8, 24, 16, 0)) == 0.5
+    # 超过 4 小时 → 1.0；全天 → 1.0。
+    assert field_person_days(
+        datetime(2026, 8, 24, 8, 0), datetime(2026, 8, 24, 12, 0, 1)) == 1.0
+    assert field_person_days(
+        datetime(2026, 8, 24, 8, 0), datetime(2026, 8, 24, 19, 0)) == 1.0
+    # 跨日累加：当天 16h=1.0，次日 13h=1.0。
+    assert field_person_days(
+        datetime(2026, 8, 24, 8, 0), datetime(2026, 8, 25, 13, 0)) == 2.0
+
+
+def test_field_person_days_counts_weekends_holidays_and_cross_midnight():
+    # 周末照计：2026-08-22 是周六。
+    assert field_person_days(
+        datetime(2026, 8, 22, 9, 0), datetime(2026, 8, 22, 17, 0)) == 1.0
+    # 法定节假日照计：2026-06-19 端午节。
+    assert field_person_days(
+        datetime(2026, 6, 19, 9, 0), datetime(2026, 6, 19, 17, 0)) == 1.0
+    # 跨午夜：两天各 1 小时 → 0.5 + 0.5。
+    assert field_person_days(
+        datetime(2026, 8, 24, 23, 0), datetime(2026, 8, 25, 1, 0)) == 1.0
+
+
+def test_field_person_days_returns_none_for_missing_or_inverted_bounds():
+    assert field_person_days(None, datetime(2026, 8, 24, 9, 0)) is None
+    assert field_person_days(datetime(2026, 8, 24, 9, 0), None) is None
+    assert field_person_days(
+        datetime(2026, 8, 25, 9, 0), datetime(2026, 8, 24, 9, 0)) is None
+    # 同一时刻没有重叠 → 0，不算人天。
+    assert field_person_days(
+        datetime(2026, 8, 24, 9, 0), datetime(2026, 8, 24, 9, 0)) == 0.0

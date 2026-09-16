@@ -234,9 +234,15 @@ class InspectionTask(db.Model):
     actual_end = db.Column(db.DateTime, nullable=True)
     # 预估工作量（单位：人天，允许 0.5 半天）。None=未设置，便于老数据兼容
     estimated_effort = db.Column(db.Float, nullable=True)
-    # 实际工作量（单位：人天）。由 actual_start→actual_end 的工作日工时按 8 小时/人天自动折算；
+    # 实际工作量（单位：人天）。由出发→返程阶段按自然日半天粒度自动折算（utils/business_time.field_person_days）；
     # 历史导入数据无完整时间边界时保留为兜底值。
     actual_effort = db.Column(db.Float, nullable=True)
+    # 阶段打点（北京本地 naive，与 actual_* 同口径）：出发/到达现场/现场实施结束/返程结束。
+    # 一键打点、可修正；路程与等待计入总跨度，人天按自然日半天粒度累计。
+    departed_at = db.Column(db.DateTime, nullable=True)
+    arrived_at = db.Column(db.DateTime, nullable=True)
+    field_ended_at = db.Column(db.DateTime, nullable=True)
+    returned_at = db.Column(db.DateTime, nullable=True)
     inspector_ids = db.Column(db.String(256), default='')     # 逗号分隔的巡检人员 ID 列表
     device_ids_json = db.Column(db.Text, default='[]')         # 设备ID列表
     priority = db.Column(db.String(16), default='中')

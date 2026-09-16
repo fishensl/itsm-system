@@ -195,6 +195,37 @@ def person_days(seconds, hours_per_day=8):
     return round(max(int(seconds), 0) / divisor, 2)
 
 
+FIELD_HALF_DAY_SECONDS = 4 * 60 * 60
+
+
+def field_person_days(start_local, end_local):
+    """现场工时按自然日半天粒度折算人天（巡检任务新口径）。
+
+    入参为北京本地 naive datetime（与任务 ``actual_*`` 同口径）。规则：
+
+    - 每个自然日与 ``[start, end]`` 的重叠 ≤ 0 不计；
+    - 0 < 重叠 ≤ 4 小时记 0.5 人天；
+    - 重叠 > 4 小时记 1.0 人天；
+    - 跨日累加，周末与法定节假日照计（现场出勤即计）；
+    - ``start``/``end`` 缺失或 ``end < start`` 返回 ``None``，由调用方回退存储值。
+
+    该口径与工单的 ``person_days``（工作时长 ÷ 8 小时）不同，工单计时不受影响。
+    """
+    if start_local is None or end_local is None:
+        return None
+    if end_local < start_local:
+        return None
+    total = 0.0
+    current = start_local
+    while current < end_local:
+        day_end = datetime.combine(
+            current.date() + timedelta(days=1), time.min)
+        overlap = (min(end_local, day_end) - current).total_seconds()
+        total += 0.5 if overlap <= FIELD_HALF_DAY_SECONDS else 1.0
+        current = day_end
+    return total
+
+
 def format_beijing(value, fmt='%Y-%m-%d %H:%M'):
     """将 UTC datetime 格式化为北京时间；naive 按 UTC 解释。"""
     utc_value = _as_utc(value)

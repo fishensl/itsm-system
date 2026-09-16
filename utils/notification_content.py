@@ -1,4 +1,4 @@
-"""Shared notification presentation; task timing keeps the existing work-hour rule."""
+"""Shared notification presentation; task timing uses field half-day person-days."""
 from types import SimpleNamespace
 
 
@@ -19,7 +19,7 @@ def compact_content(title, content):
 
 def inspection_fields(task, assignee_name='', status=None):
     from services.task_schedule_service import (
-        task_actual_duration_seconds, format_task_duration,
+        task_actual_duration_seconds, format_task_duration, task_field_effort,
     )
     customer = getattr(task, 'customer_rel', None)
     assignee = getattr(task, 'assignee_rel', None)
@@ -27,12 +27,16 @@ def inspection_fields(task, assignee_name='', status=None):
     period = f'{start} 至 {end}' if start and end else (f'{start} 起' if start else f'{end} 止' if end else '')
     timing = SimpleNamespace(actual_start=getattr(task, 'actual_start', None),
         actual_end=getattr(task, 'actual_end', None), actual_effort=getattr(task, 'actual_effort', None),
-        status=getattr(task, 'status', ''))
+        status=getattr(task, 'status', ''),
+        departed_at=getattr(task, 'departed_at', None),
+        arrived_at=getattr(task, 'arrived_at', None),
+        field_ended_at=getattr(task, 'field_ended_at', None),
+        returned_at=getattr(task, 'returned_at', None))
     from utils import constants as C
     show_end = timing.status in {C.TASK_REVIEWING, C.TASK_RETURNED, C.TASK_DONE}
     seconds = task_actual_duration_seconds(timing) if show_end else None
-    from utils.business_time import person_days
-    effort = person_days(seconds) if seconds is not None else timing.actual_effort
+    # 现场人天走自然日半天粒度新口径；实施耗时仍按工作时段展示。
+    effort = task_field_effort(timing) if show_end else timing.actual_effort
     fields = [
         ('计划时间', period),
         ('巡检地点', single_line(getattr(customer, 'name', ''))),

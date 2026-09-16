@@ -167,6 +167,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '报告管理', perm: 'report:view' },
       },
       {
+        path: 'worktime',
+        name: 'worktime',
+        component: () => import('@/views/worktime/index.vue'),
+        meta: { title: '工时分析', perm: 'dashboard:reports' },
+      },
+      {
         path: 'spare-parts',
         name: 'spare',
         component: () => import('@/views/spare/index.vue'),

@@ -1,6 +1,31 @@
 import request from '@/utils/request'
 import type { WorkCalendarData } from '@/utils/workCalendar'
 
+export type TaskPhaseCode = 'depart' | 'arrive' | 'field_end' | 'return'
+
+export interface TaskTimingSegments {
+  travel_out_seconds: number | null
+  travel_out_text: string
+  wait_seconds: number | null
+  wait_text: string
+  work_seconds: number | null
+  work_text: string
+  travel_back_seconds: number | null
+  travel_back_text: string
+  total_seconds: number | null
+  total_text: string
+}
+
+export interface TaskTimingPayload {
+  departed_at: string
+  arrived_at: string
+  field_ended_at: string
+  returned_at: string
+  segments: TaskTimingSegments
+  missing_phases: string[]
+  actual_effort: number | null
+}
+
 export interface TaskScheduleItem {
   id: number
   title: string
@@ -22,6 +47,12 @@ export interface TaskScheduleItem {
   actual_end: string
   actual_duration_hours: number | null
   actual_duration_text: string
+  departed_at: string
+  arrived_at: string
+  field_ended_at: string
+  returned_at: string
+  segments: TaskTimingSegments
+  missing_phases: string[]
   overdue: boolean
   source: string
   remark: string
@@ -89,6 +120,17 @@ export function fetchTaskWorkCalendar() {
   return request<WorkCalendarData>({
     url: '/api/task-schedule/work-calendar',
     method: 'GET',
+  })
+}
+
+export function punchTaskPhase(
+  id: number,
+  payload: { phase: TaskPhaseCode; occurred_at?: string; clear?: boolean },
+) {
+  return request<TaskTimingPayload>({
+    url: `/api/task-schedule/${id}/phase`,
+    method: 'POST',
+    data: payload,
   })
 }
 

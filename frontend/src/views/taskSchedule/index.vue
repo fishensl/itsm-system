@@ -196,6 +196,7 @@
               <span v-if="t.actual_start" class="task-timing-total">
                 实施耗时：{{ t.actual_duration_text || '-' }} · {{ t.actual_effort ?? 0 }} 人天
               </span>
+              <TaskTimeline :task="t" @changed="reload" />
             </div>
             <div v-if="expandedId === t.id && t.status === TASK_STATUS.CONTRACT_REVIEW" class="contract-review-box">
               <span>例外原因：{{ t.contract_exception_reason || '-' }}</span>
@@ -317,6 +318,7 @@
               <span v-if="t.actual_start" class="task-timing-total">
                 实施耗时：{{ t.actual_duration_text || '-' }} · {{ t.actual_effort ?? 0 }} 人天
               </span>
+              <TaskTimeline :task="t" @changed="reload" />
             </div>
             <div v-if="expandedId === t.id && t.status === TASK_STATUS.CONTRACT_REVIEW" class="contract-review-box">
               <span>例外原因：{{ t.contract_exception_reason || '-' }}</span>
@@ -610,6 +612,7 @@ import {
   type WorkCalendarData,
 } from '@/utils/workCalendar'
 import { orderEngineersForSelf } from './engineerOrder'
+import TaskTimeline from './TaskTimeline.vue'
 
 const user = useUserStore()
 const ui = useUiStore()
@@ -1449,7 +1452,7 @@ onMounted(() => {
   padding: 0 6px;
   border-radius: 8px;
   background: var(--el-color-primary);
-  color: #fff;
+  color: var(--itsm-text-inverse);
   font-size: var(--itsm-font-xs);
   line-height: 16px;
 }

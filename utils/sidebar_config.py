@@ -49,6 +49,7 @@ SIDEBAR_GROUPS = [
             {'name': '设备模板', 'url': '/device-check-templates', 'icon': 'bi-gear-wide-connected', 'perm': 'inspection:view'},
             # 报告类放最后
             {'name': '报告管理', 'url': '/reports', 'icon': 'bi-folder2-open', 'perm': 'report:view'},
+            {'name': '工时分析', 'url': '/worktime', 'icon': 'bi-graph-up', 'perm': 'dashboard:reports'},
         ],
     },
     {

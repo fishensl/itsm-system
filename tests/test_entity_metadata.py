@@ -168,6 +168,15 @@ def test_inspection_task_timing_is_shared_by_list_detail_and_export():
     assert timing <= set(_keys(schema, 'export_available'))
 
 
+def test_inspection_task_phase_timestamps_are_detail_only():
+    """阶段打点只在详情/时间线呈现，默认列表列保持稳定。"""
+    phases = {'departed_at', 'arrived_at', 'field_ended_at', 'returned_at'}
+    for entity in ('inspection_task', 'contract_inspection_task'):
+        schema = get_entity_schema(entity)
+        assert phases <= set(_keys(schema, 'detail')), entity
+        assert not phases & set(_keys(schema, 'list')), entity
+
+
 def test_api_returns_only_permitted_entity_schemas(admin_client, viewer_client, client):
     assert client.get('/api/meta/entities').status_code == 401
 

@@ -23,7 +23,7 @@ def test_review_and_return_use_frozen_execution_time():
         assert '计划时间：**2026-09-07 至 2026-09-11' in content
         assert '实施结束：**2026-09-08 17:30' in content
         assert '累计耗时：**7小时30分钟' in content
-        assert '累计人天：**0.94 人天' in content
+        assert '累计人天：**1.00 人天' in content
         assert '任务期限' not in content
     assert returned.count('补充照片') == 1
     assert '审核结果' not in returned
@@ -44,7 +44,7 @@ def test_body_does_not_repeat_subject_or_identical_lines():
 def test_global_channel_keeps_review_approval():
     content = task_status_notification_content(completed_task(C.TASK_DONE), C.TASK_REVIEWING)
     assert '通知事项：**巡检审核通过' in content
-    assert '累计人天：**0.94 人天' in content
+    assert '累计人天：**1.00 人天' in content
 
 
 def test_inspection_completed_field_order_and_start_hides_final_metrics():
@@ -54,7 +54,7 @@ def test_inspection_completed_field_order_and_start_hides_final_metrics():
         ('巡检地点', '景德镇市水利局'), ('巡检工程师', '邱斌'),
         ('任务状态', '已完成'), ('实施开始', '2026-09-08 08:30'),
         ('实施结束', '2026-09-08 17:30'), ('累计耗时', '7小时30分钟'),
-        ('累计人天', '0.94 人天'),
+        ('累计人天', '1.00 人天'),
     ]
     task.status = C.TASK_RUNNING
     assert [label for label, _ in inspection_fields(task)] == [

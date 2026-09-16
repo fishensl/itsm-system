@@ -18,6 +18,7 @@ def test_task_work_calendar_uses_published_holiday_source(admin_client):
 
 
 def test_task_timing_payload_uses_workday_execution_window():
+    """实施耗时仍按工作时段折算；人天切换到自然日半天粒度。"""
     from services.task_schedule_service import task_timing_payload
 
     task = InspectionTask(
@@ -28,7 +29,17 @@ def test_task_timing_payload_uses_workday_execution_window():
     timing = task_timing_payload(task)
     assert timing['actual_duration_hours'] == 7.5
     assert timing['actual_duration_text'] == '7小时30分钟'
-    assert timing['actual_effort'] == 0.94
+    # 单日 10 小时重叠 > 4 小时 → 1 人天（单日封顶）。
+    assert timing['actual_effort'] == 1.0
+    # 阶段未打点时字段为空并列出缺失项，总跨度按实际边界计算。
+    assert timing['departed_at'] == ''
+    assert timing['arrived_at'] == ''
+    assert timing['field_ended_at'] == ''
+    assert timing['returned_at'] == ''
+    assert timing['missing_phases'] == ['出发', '到达现场', '现场结束', '返程结束']
+    assert timing['segments']['travel_out_seconds'] is None
+    assert timing['segments']['wait_seconds'] is None
+    assert timing['segments']['total_seconds'] == 10 * 3600
 
 
 def test_submission_freezes_execution_across_return_resubmit_and_approval():
@@ -96,16 +107,18 @@ def test_task_timing_excludes_night_lunch_and_weekend():
     )
     timing = task_timing_payload(overnight)
     assert timing['actual_duration_text'] == '8小时34分钟'
-    assert timing['actual_effort'] == 1.07
+    # 自然日口径：两天都超过 4 小时 → 1.0 + 1.0。
+    assert timing['actual_effort'] == 2.0
 
     eight_hours = InspectionTask(
-        title='满一人天任务', status='已完成',
+        title='跨午休八小时任务', status='已完成',
         actual_start=datetime(2026, 8, 24, 8, 30),
         actual_end=datetime(2026, 8, 25, 9, 0),
     )
     timing = task_timing_payload(eight_hours)
     assert timing['actual_duration_text'] == '8小时'
-    assert timing['actual_effort'] == 1.0
+    # 按自然日仍跨两天，各记 1.0。
+    assert timing['actual_effort'] == 2.0
 
     weekend = InspectionTask(
         title='跨周末任务', status='已完成',
@@ -114,7 +127,8 @@ def test_task_timing_excludes_night_lunch_and_weekend():
     )
     timing = task_timing_payload(weekend)
     assert timing['actual_duration_text'] == '2小时'
-    assert timing['actual_effort'] == 0.25
+    # 现场口径周末照计：周五、周六、周日、周一各 1.0。
+    assert timing['actual_effort'] == 4.0
 
 
 def _seed(app):
@@ -152,11 +166,11 @@ class TestTaskScheduleApi:
         assert d['kpi']['total'] == 2
         assert len(d['engineer_groups'][str(op_id)]) == 2
         assert d['kpi']['overdue'] == 1
-        assert d['kpi']['act_effort'] == 0.25
+        assert d['kpi']['act_effort'] == 0.5
         assert len(d['engineers']) == 1
         running = next(t for t in d['tasks'] if t['status'] == '执行中')
         assert running['actual_duration_text'] == '2小时'
-        assert running['actual_effort'] == 0.25
+        assert running['actual_effort'] == 0.5
 
     def test_explicit_all_period_does_not_fall_back_to_current_quarter(
             self, admin_client, app):
@@ -716,6 +730,8 @@ class TestTaskScheduleApi:
             '任务期限开始日期', '任务期限结束日期',
             '完成状态', '负责人', '实施开始时间', '实施结束时间', '实施耗时',
             '预估人天', '实际人天',
+            '出发时间', '到达时间', '现场结束', '返程结束',
+            '去程耗时', '等待耗时', '现场耗时', '返程耗时', '总跨度',
         ])
         assert len(rows) == 3
         exported = {row[1]: row for row in rows[1:]}
@@ -724,7 +740,10 @@ class TestTaskScheduleApi:
         assert running_row[9]
         assert running_row[10] is None
         assert running_row[11] == '2小时'
-        assert running_row[13] == '0.25'
+        assert running_row[13] == '0.5'
+        # 阶段未打点：时间与分段为空（xlsx 空单元格读回 None）；总跨度按执行中 now 计算。
+        assert running_row[14:22] == (None,) * 8
+        assert running_row[22] == '2小时'
         status_cells = {sheet.cell(row=index, column=2).value:
                         sheet.cell(row=index, column=8)
                         for index in range(2, sheet.max_row + 1)}
@@ -812,3 +831,142 @@ class TestTaskScheduleApi:
             f'/task-schedule/{task_id}/status-form', json={'status': '执行中'})
         assert r.status_code == 403
         assert r.get_json()['required'] == 'task:schedule'
+
+
+def _phase_task(app):
+    """创建带“开始实施”的进行中任务，返回 task_id。"""
+    from utils.constants import TASK_RUNNING
+    with app.app_context():
+        customer = Customer(name='阶段打点客户')
+        db.session.add(customer)
+        db.session.flush()
+        task = InspectionTask(
+            title='阶段打点任务', customer_id=customer.id, status=TASK_RUNNING,
+            actual_start=datetime(2026, 9, 10, 9, 0))
+        db.session.add(task)
+        db.session.commit()
+        return task.id
+
+
+def _punch(client, task_id, **payload):
+    return client.post(f'/api/task-schedule/{task_id}/phase', json=payload)
+
+
+def test_phase_punch_builds_timeline_and_recomputes_effort(admin_client, app):
+    from utils.constants import TASK_RUNNING
+    task_id = _phase_task(app)
+
+    payload = None
+    for phase, occurred in (
+            ('depart', '2026-09-10T07:30'), ('arrive', '2026-09-10 08:30'),
+            ('field_end', '2026-09-10T16:30'), ('return', '2026-09-10T17:30')):
+        response = _punch(admin_client, task_id, phase=phase, occurred_at=occurred)
+        assert response.status_code == 200, response.get_json()
+        payload = response.get_json()['data']
+
+    assert payload['departed_at'] == '2026-09-10 07:30'
+    assert payload['arrived_at'] == '2026-09-10 08:30'
+    assert payload['field_ended_at'] == '2026-09-10 16:30'
+    assert payload['returned_at'] == '2026-09-10 17:30'
+    assert payload['missing_phases'] == []
+    assert payload['segments']['travel_out_text'] == '1小时'
+    assert payload['segments']['wait_text'] == '30分钟'
+    assert payload['segments']['work_text'] == '7小时30分钟'
+    assert payload['segments']['travel_back_text'] == '1小时'
+    assert payload['segments']['total_text'] == '10小时'
+    assert payload['actual_effort'] == 1.0
+
+    with app.app_context():
+        task = db.session.get(InspectionTask, task_id)
+        # 阶段时间为北京 naive；打点不改变状态机；存储人天同步。
+        assert task.departed_at == datetime(2026, 9, 10, 7, 30)
+        assert task.returned_at == datetime(2026, 9, 10, 17, 30)
+        assert task.status == TASK_RUNNING
+        assert task.actual_effort == 1.0
+
+
+def test_phase_rejects_inverted_order_and_keeps_old_value(admin_client, app):
+    task_id = _phase_task(app)
+    response = _punch(admin_client, task_id, phase='depart', occurred_at='2026-09-10T10:00')
+    assert response.status_code == 400
+    assert '顺序' in response.get_json()['message']
+    with app.app_context():
+        assert db.session.get(InspectionTask, task_id).departed_at is None
+
+
+def test_phase_clear_removes_recorded_value(admin_client, app):
+    task_id = _phase_task(app)
+    assert _punch(admin_client, task_id, phase='depart',
+                  occurred_at='2026-09-10T07:30').status_code == 200
+
+    cleared = _punch(admin_client, task_id, phase='depart', clear=True)
+    assert cleared.status_code == 200
+    assert cleared.get_json()['data']['departed_at'] == ''
+
+    assert _punch(admin_client, task_id, phase='depart',
+                  occurred_at='2026-09-10T07:00').status_code == 200
+    empty_clears = _punch(admin_client, task_id, phase='depart', occurred_at='')
+    assert empty_clears.status_code == 200
+    assert empty_clears.get_json()['data']['departed_at'] == ''
+
+
+def test_phase_defaults_to_now_when_time_omitted(admin_client, app, monkeypatch):
+    fixed = datetime(2026, 9, 10, 8, 0)
+    monkeypatch.setattr('blueprints.task_schedule.local_now', lambda: fixed)
+    task_id = _phase_task(app)
+    response = _punch(admin_client, task_id, phase='depart')
+    assert response.status_code == 200
+    assert response.get_json()['data']['departed_at'] == '2026-09-10 08:00'
+    with app.app_context():
+        assert db.session.get(InspectionTask, task_id).departed_at == fixed
+
+
+def test_phase_rejects_unknown_phase_and_bad_time(admin_client, app):
+    task_id = _phase_task(app)
+    assert _punch(admin_client, task_id, phase='lunch').status_code == 400
+    assert _punch(admin_client, task_id, phase='depart',
+                  occurred_at='not-a-time').status_code == 400
+
+
+def test_phase_requires_permission_and_writes_audit(admin_client, viewer_client, app):
+    from models import AuditLog
+    task_id = _phase_task(app)
+    assert _punch(viewer_client, task_id, phase='depart').status_code == 403
+
+    assert _punch(admin_client, task_id, phase='depart',
+                  occurred_at='2026-09-10T07:30').status_code == 200
+    with app.app_context():
+        audit = AuditLog.query.filter_by(action='task:phase').one()
+        assert audit.target_id == task_id
+        assert '出发' in audit.detail
+        assert '空 → 2026-09-10 07:30' in audit.detail
+
+
+def test_task_export_row_includes_phase_timestamps_and_segments(app):
+    from blueprints.task_schedule import TASK_EXPORT_HEADERS, task_export_row
+
+    with app.app_context():
+        customer = Customer(name='阶段导出客户')
+        db.session.add(customer)
+        db.session.flush()
+        task = InspectionTask(
+            title='阶段导出任务', customer_id=customer.id, status='已完成',
+            actual_start=datetime(2026, 8, 24, 9, 0),
+            actual_end=datetime(2026, 8, 24, 16, 30),
+            departed_at=datetime(2026, 8, 24, 7, 30),
+            arrived_at=datetime(2026, 8, 24, 8, 30),
+            field_ended_at=datetime(2026, 8, 24, 16, 30),
+            returned_at=datetime(2026, 8, 24, 17, 30),
+        )
+        row = task_export_row(task, now=datetime(2026, 8, 24, 18, 0))
+        exported = dict(zip(TASK_EXPORT_HEADERS, row))
+        assert exported['出发时间'] == '2026-08-24 07:30'
+        assert exported['到达时间'] == '2026-08-24 08:30'
+        assert exported['现场结束'] == '2026-08-24 16:30'
+        assert exported['返程结束'] == '2026-08-24 17:30'
+        assert exported['去程耗时'] == '1小时'
+        assert exported['等待耗时'] == '30分钟'
+        assert exported['现场耗时'] == '7小时30分钟'
+        assert exported['返程耗时'] == '1小时'
+        assert exported['总跨度'] == '10小时'
+        assert exported['实际人天'] == '1'

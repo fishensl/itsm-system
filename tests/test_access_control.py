@@ -351,9 +351,12 @@ class TestInternalAccess:
         assert {c['url'] for c in asset['children']} == {'/app/devices', '/app/rack', '/app/topologies'}
         ops = next(g for g in groups if g['key'] == 'ops')
         urls = [c['url'] for c in ops['children']]
-        assert {'/app/tickets', '/app/faults', '/app/task-schedule',
+        assert {'/app/notifications', '/app/notification-center',
+                '/app/customer-notifications',
+                '/app/tickets', '/app/faults', '/app/task-schedule',
                 '/app/inspectors', '/app/inspections', '/app/task-templates',
-                '/app/device-check-templates', '/app/reports'} == {u.rstrip('/') for u in urls}
+                '/app/device-check-templates', '/app/reports',
+                '/worktime'} == {u.rstrip('/') for u in urls}
         wb = next(g for g in groups if g['key'] == 'workbench')
         internal = _get(admin_client, '/api/auth/sidebar-groups', '10.1.2.3').get_json()['data']
         internal_wb = next(g for g in internal if g['key'] == 'workbench')

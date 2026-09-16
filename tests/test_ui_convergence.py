@@ -40,7 +40,10 @@ def test_theme_defines_semantic_tokens_for_light_and_dark_modes():
         '--itsm-info', '--itsm-scheduled', '--itsm-text-inverse', '--itsm-overlay',
         '--itsm-shadow-sm',
     )
-    root_block, dark_block = source.split('html.dark', maxsplit=1)
+    # 基础 token 与 Element Plus 映射写在 `:root, html.dark { ... }` 共享块；
+    # `html.dark { ... }` 覆盖暗色取值。按块检查浅色基础与暗色覆盖都包含语义 token。
+    root_block, rest = source.split('}', maxsplit=1)
+    dark_block = rest.split('html.dark', maxsplit=1)[-1]
     for token in required:
         assert token in root_block, f'浅色主题缺少 {token}'
         assert token in dark_block, f'深色主题缺少 {token}'

@@ -237,7 +237,7 @@ def test_approved_inspection_has_subject_and_frozen_effort(setup):
     assert '报告' not in payload['title']
     assert '计划时间：2026-09-07 至 2026-09-11' in payload['content']
     assert '实施结束：2026-09-08 17:30' in payload['content']
-    assert '累计人天：0.94 人天' in payload['content']
+    assert '累计人天：1.00 人天' in payload['content']
     assert '内部审核意见不得' not in payload['content']
     assert '审核通过' not in payload['content']
     assert '验收' not in payload['content']

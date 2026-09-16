@@ -43,6 +43,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user:update': '更新用户',
   'user:delete': '删除用户',
   'system:ui_version': '切换默认界面',
+  'task:phase': '任务阶段打点',
+  'worktime:export': '导出工时分析',
 }
 
 /** 审计对象类型 → 中文 */
@@ -52,6 +54,7 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   ticket: '工单',
   customer: '客户',
   system: '系统',
+  inspection_task: '巡检任务',
 }
 
 /** 权限码域 → 中文分组名（权限矩阵分组行） */

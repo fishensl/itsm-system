@@ -349,12 +349,27 @@ TASK_STATUS_EXCEL_COLUMN_STYLES = {
     EXCEL_HEADERS.index('完成状态') + 1: TASK_STATUS_EXCEL_STYLES,
 }
 
+# 导出在导入模板列基础上追加阶段打点与分段耗时；导入列保持稳定，
+# 阶段列的时间标签统一从 domain_metadata 字段注册表读取。
+PHASE_EXPORT_KEYS = ('departed_at', 'arrived_at', 'field_ended_at', 'returned_at')
+PHASE_SEGMENT_HEADERS = ('去程耗时', '等待耗时', '现场耗时', '返程耗时', '总跨度')
+
+
+def _phase_export_headers():
+    from domain_metadata import get_entity_schema
+    field_map = get_entity_schema('inspection_task').field_map
+    return [field_map[key].label for key in PHASE_EXPORT_KEYS]
+
+
+TASK_EXPORT_HEADERS = EXCEL_HEADERS + _phase_export_headers() + list(PHASE_SEGMENT_HEADERS)
+
 
 def task_export_row(task, now=None):
     """Build one task export row from the shared timing calculation."""
     from services.task_schedule_service import task_timing_payload
 
     timing = task_timing_payload(task, now=now)
+    segments = timing['segments']
     user = task.assignee_rel
     return [
         task.customer_rel.name if task.customer_rel else '',
@@ -371,6 +386,15 @@ def task_export_row(task, now=None):
         timing['actual_duration_text'],
         _fmt_effort(task.estimated_effort),
         _fmt_effort(timing['actual_effort']),
+        timing['departed_at'],
+        timing['arrived_at'],
+        timing['field_ended_at'],
+        timing['returned_at'],
+        segments['travel_out_text'],
+        segments['wait_text'],
+        segments['work_text'],
+        segments['travel_back_text'],
+        segments['total_text'],
     ]
 
 # 优先级允许值（与 UI 保持一致；超出范围回退 '中'）
@@ -928,7 +952,7 @@ def export_excel():
     rows = [task_export_row(task, now=now) for task in tasks]
 
     tmp_path, download_name = export_xlsx(
-        EXCEL_HEADERS, rows,
+        TASK_EXPORT_HEADERS, rows,
         filename=f'任务安排_{date.today().isoformat()}.xlsx',
         sheet_name='成员分工安排表',
         column_value_styles=TASK_STATUS_EXCEL_COLUMN_STYLES,

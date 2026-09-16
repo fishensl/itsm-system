@@ -15,6 +15,15 @@ describe('router fallback', () => {
     expect(router.resolve('/customer-categories').meta.perm).toBe('category:view')
   })
 
+  it('registers the worktime analytics page under dashboard:reports', () => {
+    const route = router.resolve('/worktime')
+
+    expect(route.name).toBe('worktime')
+    expect(route.meta.title).toBe('工时分析')
+    expect(route.meta.perm).toBe('dashboard:reports')
+    expect(route.href).toBe('/app/worktime')
+  })
+
   it('resolves the named task supplement route under the SPA base exactly once', () => {
     const route = router.resolve({
       name: 'task-schedule',
