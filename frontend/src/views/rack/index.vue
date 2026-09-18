@@ -105,24 +105,8 @@
                     <el-radio-button value="背面">背面</el-radio-button>
                   </el-radio-group>
                 </div>
-                <div class="rack-u">
-                  <div v-for="row in uRows" :key="row.u" class="u-row"
-                    :class="{ empty: !row.install, installed: !!row.install }"
-                    :style="row.install ? { background: detail.color } : {}"
-                    :title="row.install ? `${row.install.name} (${row.install.start_u}-${row.install.start_u + row.install.occupy_u - 1}U)` : ''"
-                    @click="row.install ? openAdjust(row.install) : openInstall(row.u)">
-                    <span class="u-label">{{ row.u }}U</span>
-                    <span class="u-content">
-                      <template v-if="row.install && row.isBlockTop">
-                        <b :style="{ color: inactiveDeviceColor(row.install.is_in_use) }"
-                          :title="row.install.is_in_use === false ? '已停用' : undefined">{{ row.install.name }}</b>
-                        <span class="u-sub">{{ row.install.brand }} {{ row.install.model }} {{ row.install.ip }}</span>
-                      </template>
-                      <span v-else-if="!row.install">空</span>
-                    </span>
-                  </div>
-                </div>
-                <div class="rack-frame-hint text-muted">点击空位上架 / 点击设备调整</div>
+                <RackDiagram ref="rackDiagram" :total-u="detail.total_u" :devices="detail.installs" :side="rackViewSide" :can-edit="user.hasPerm('device:edit')" @adjust="openAdjust" @empty="openInstall" @select="selectedInstallId = $event.id" />
+                <div class="rack-frame-hint text-muted">点击设备查看详情；有编辑权限时可调整位置或点击空位上架</div>
               </div>
 
               <div class="install-table-wrap">
@@ -135,8 +119,8 @@
                   :column-settings="{ storageKey: 'cols_rack_installs_v2' }"
                 >
                   <template #cell-name="{ row }">
-                    <span :style="{ color: inactiveDeviceColor(row.is_in_use) }"
-                      :title="row.is_in_use === false ? '已停用' : undefined">{{ row.name }}</span>
+                    <el-button text :type="selectedInstallId === row.id ? 'primary' : undefined" :style="{ color: inactiveDeviceColor(row.is_in_use), minHeight: '44px' }" @click="locateInstall(row as RackInstall)"
+                      :title="row.is_in_use === false ? '已停用' : undefined">{{ row.name }}</el-button>
                   </template>
                 </DataTable>
               </div>
@@ -261,8 +245,9 @@
 </template>
 
 <script setup lang="ts">
+import RackDiagram from './RackDiagram.vue'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { inactiveDeviceColor } from '@/utils/deviceName'
 import { Plus, Refresh, Edit, Delete, Collection, InfoFilled } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
@@ -345,6 +330,14 @@ function onTreeClick(node: TreeNode) {
 // ==================== 内联详情 + U 位可视化 ====================
 const detail = ref<RackDetail | null>(null)
 const rackViewSide = ref<'正面' | '背面'>('正面')
+const rackDiagram = ref<InstanceType<typeof RackDiagram>>()
+const selectedInstallId = ref<number | null>(null)
+async function locateInstall(row: RackInstall) {
+  rackViewSide.value = row.install_side || '正面'
+  selectedInstallId.value = row.id
+  await nextTick()
+  await rackDiagram.value?.focusDevice(row)
+}
 
 async function selectRack(id: number) {
   try {
@@ -356,22 +349,6 @@ async function selectRack(id: number) {
   }
 }
 
-interface URow { u: number; install: RackInstall | null; isBlockTop: boolean }
-
-const uRows = computed<URow[]>(() => {
-  const d = detail.value
-  if (!d) return []
-  const map = new Map<number, RackInstall>()
-  for (const inst of d.installs.filter((item) => (item.install_side || '正面') === rackViewSide.value)) {
-    for (let u = inst.start_u; u < inst.start_u + inst.occupy_u; u++) map.set(u, inst)
-  }
-  const rows: URow[] = []
-  for (let u = d.total_u; u >= 1; u--) {
-    const inst = map.get(u) || null
-    rows.push({ u, install: inst, isBlockTop: !!inst && u === inst.start_u + inst.occupy_u - 1 })
-  }
-  return rows
-})
 
 // ==================== 上架 / 调整 ====================
 const installVisible = ref(false)

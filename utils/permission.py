@@ -85,6 +85,7 @@ PERMISSION_MAP = {
     'inspection:view': '巡检管理-查看', 'inspection:add': '巡检管理-新增',
     'inspection:edit': '巡检管理-编辑', 'inspection:delete': '巡检管理-删除',
     'inspection:review': '巡检审核-审核',
+    'inspection:profile:publish': '规范命令库-编制与发布',
     'ticket:view': '工单管理-查看', 'ticket:add': '工单管理-新增',
     'ticket:edit': '工单管理-编辑', 'ticket:delete': '工单管理-删除',
     'ticket:review': '工单审核-审核', 'ticket:assign': '工单管理-派单',
@@ -95,6 +96,7 @@ PERMISSION_MAP = {
     # 任务派发
     'task:dispatch': '任务派发-派发', 'task:view_dept': '任务派发-查看部门任务',
     'task:schedule': '任务安排-看板/导入',
+    'task:phase:record': '任务阶段-本人打卡',
     # 部门管理
     'department:view': '部门管理-查看', 'department:edit': '部门管理-编辑',
     # 单位类别
@@ -134,7 +136,7 @@ OPERATOR_PERMISSIONS = [
     'ticket:view', 'ticket:add', 'ticket:edit',
     'fault:view', 'fault:add', 'fault:edit', 'fault:delete',
     'kb:view', 'kb:add', 'kb:edit',
-    'task:view_dept', 'task:dispatch', 'task:schedule',
+    'task:view_dept', 'task:dispatch', 'task:schedule', 'task:phase:record',
     'department:view', 'category:view',
     'contract_auto:manage',
     'spare:view', 'spare:add', 'spare:edit',

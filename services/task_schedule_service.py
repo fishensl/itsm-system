@@ -9,7 +9,8 @@ from datetime import datetime, time, timezone, timedelta, date
 
 from flask import current_app
 
-from models import db, User, Customer, InspectionTask
+from models import db, User, Customer, InspectionTask, Inspector
+from sqlalchemy import cast, String, or_
 from utils.constants import (
     REVIEW_APPROVED,
     TASK_CANCELLED,
@@ -22,6 +23,7 @@ from utils.constants import (
     TASK_RUNNING,
     TASK_STATUSES,
     TASK_TRANSITIONS,
+    TASK_WORK_ONSITE,
 )
 from utils.business_time import (
     field_person_days,
@@ -29,6 +31,65 @@ from utils.business_time import (
 )
 
 _BEIJING = timezone(timedelta(hours=8))
+
+
+def task_member_query(user):
+    """Resolve legacy inspector IDs through Inspector.user_id, never as user IDs."""
+    from utils.customer_scope import apply_customer_scope
+    tokens = ',' + db.func.coalesce(InspectionTask.inspector_ids, '') + ','
+    participant = db.session.query(Inspector.id).filter(
+        Inspector.user_id == user.id, Inspector.is_active.is_(True),
+        tokens.like('%,' + cast(Inspector.id, String) + ',%'),
+    ).correlate(InspectionTask).exists()
+    return apply_customer_scope(InspectionTask.query, InspectionTask, user).filter(
+        or_(InspectionTask.assigned_to_user_id == user.id, participant),
+        db.literal(bool(user.is_active)),
+    )
+
+
+def is_task_member(task, user):
+    return task_member_query(user).filter(InspectionTask.id == task.id).first() is not None
+
+
+def set_task_participants(task, user_ids, actor):
+    """Update existing Inspector references inside the caller's task transaction."""
+    from services.base import ServiceError
+    from utils.customer_scope import can_access_customer
+    from utils.permission import has_permission, apply_scope_filter
+    from models import AuditLog
+    if (not has_permission('task:schedule', actor) or not can_access_customer(actor, task.customer_id)
+            or apply_scope_filter(InspectionTask.query, InspectionTask, actor).filter_by(id=task.id).first() is None):
+        raise ServiceError('无权维护任务参与人', 403)
+    if not isinstance(user_ids, list) or len(user_ids) > 30 or any(type(uid) is not int or uid <= 0 for uid in user_ids):
+        raise ServiceError('参与人必须为最多30个有效用户ID', 400)
+    ids = sorted(set(user_ids))
+    from models import ExecutionSegment
+    retained = ids + ([task.assigned_to_user_id] if task.assigned_to_user_id else [])
+    unfinished = ExecutionSegment.query.filter(ExecutionSegment.task_id == task.id,
+        ExecutionSegment.user_id.notin_(retained),
+        or_(ExecutionSegment.ended_at.is_(None),
+            db.and_(ExecutionSegment.work_mode == TASK_WORK_ONSITE, ExecutionSegment.returned_at.is_(None)))).first()
+    if unfinished:
+        raise ServiceError('参与人还有未结束的实施或返程记录，请先完成记录再移出', 409)
+    users = User.query.filter(User.id.in_(ids), User.is_active.is_(True)).all()
+    if len(users) != len(ids) or any(not can_access_customer(u, task.customer_id) for u in users):
+        raise ServiceError('参与人不存在、已停用或不在客户服务范围内', 400)
+    inspectors = {i.user_id: i for i in Inspector.query.filter(Inspector.user_id.in_(ids)).all()}
+    for uid in ids:
+        if uid not in inspectors:
+            inspectors[uid] = Inspector(user_id=uid, is_active=True)
+            db.session.add(inspectors[uid])
+        elif not inspectors[uid].is_active:
+            raise ServiceError('巡检人员已停用，请先在人员管理中启用', 400)
+    db.session.flush()
+    value = ','.join(str(inspectors[uid].id) for uid in ids)
+    if len(value) > 256:
+        raise ServiceError('参与人数超过当前字段容量', 400)
+    if value != (task.inspector_ids or ''):
+        db.session.add(AuditLog(user_id=actor.id, username=actor.username, action='task:participants',
+            target_type='inspection_task', target_id=task.id,
+            detail=f'巡检人员引用 {task.inspector_ids or "空"} → {value or "空"}'))
+        task.inspector_ids = value
 
 
 def local_now():

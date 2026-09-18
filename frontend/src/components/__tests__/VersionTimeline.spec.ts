@@ -70,6 +70,14 @@ function deleteButton(wrapper: ReturnType<typeof mountTimeline>) {
 }
 
 describe('VersionTimeline 删除入口', () => {
+  it('shows frozen material contributors separately from the submitter', async () => {
+    const wrapper = mountTimeline('待审核', ['operator'], [])
+    await wrapper.setProps({ versions: [{ ...makeVersion('待审核'), content: {
+      material_sources: [{ author: '李四', category: '文本配置', name: '交换机配置' }],
+    } }] as never })
+    expect(wrapper.text()).toContain('资料贡献')
+    expect(wrapper.text()).toContain('李四 · 文本配置：交换机配置')
+  })
   beforeEach(() => {
     deleteMock.mockReset()
     confirmMock.mockReset()

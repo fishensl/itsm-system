@@ -24,4 +24,6 @@ PrivateTmp=yes
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --now itsm-notifications
+if [ "${ITSM_DEFER_SERVICE_START:-0}" != 1 ]; then
+    systemctl enable --now itsm-notifications
+fi

@@ -59,7 +59,7 @@ def test_business_timing_excludes_structured_suspend_intervals(app):
         assert payload['response_seconds'] == 30 * 60
         assert payload['handling_seconds'] == 5 * 60 * 60
         assert payload['handling_duration_text'] == '5小时'
-        assert payload['handling_person_days'] == 0.62
+        assert payload['handling_person_days'] == 1.0
         assert payload['suspended_business_seconds'] == 2.5 * 60 * 60
 
 
@@ -120,3 +120,61 @@ def test_legacy_ticket_backfill_is_idempotent_and_marked_estimated(app):
         second = backfill_tickets(apply=True)
         assert second['events_written'] == 0
         assert TicketTimingEvent.query.filter_by(ticket_id=ticket.id).count() == 4
+
+
+def test_submit_freezes_execution_despite_rejection_and_later_review(app):
+    with app.app_context():
+        ticket = _ticket('审核等待不计入实施')
+        for kind, hour in [('start', 1), ('submit', 3), ('audit_reject', 6),
+                           ('submit', 8), ('audit_approve', 10)]:
+            record_ticket_event(ticket, kind, 'op', occurred_at=datetime(2026, 9, 18, hour))
+        db.session.flush()
+        timing = ticket_timing_payload(ticket, now=datetime(2026, 9, 20))
+        assert timing['finished_at'] == '2026-09-18 11:00'
+        assert timing['handling_seconds'] == 7200
+        assert timing['handling_person_days'] == .5
+        assert timing['active'] is False
+        freeze_ticket_timing(ticket, 'audit_approve')
+        db.session.commit()
+        assert ticket_timing_payload(ticket)['handling_person_days'] == .5
+
+
+def test_historical_snapshot_never_recalculated(app):
+    with app.app_context():
+        ticket = _ticket('历史核定值')
+        snapshot = TicketTimingSnapshot(ticket_id=ticket.id, cycle_no=1,
+                                         handling_seconds=18000, algorithm_version=1)
+        db.session.add(snapshot)
+        db.session.commit()
+        assert freeze_ticket_timing(ticket, 'close').id == snapshot.id
+        timing = ticket_timing_payload(ticket)
+        assert timing['handling_person_days'] == .62
+        assert timing['timing_quality'] == 'historical'
+        assert timing['algorithm_version'] == 1
+
+
+def test_missing_start_is_pending_not_zero_effort(app):
+    with app.app_context():
+        ticket = _ticket('尚未实施')
+        timing = ticket_timing_payload(ticket)
+        assert timing['handling_person_days'] is None
+        assert timing['timing_quality'] == 'unknown'
+
+
+def test_reconciliation_reports_difference_without_changing_snapshot(app):
+    from scripts.reconcile_ticket_effort import reconcile
+    with app.app_context():
+        ticket = _ticket('只读对账')
+        record_ticket_event(ticket, 'start', occurred_at=datetime(2026, 9, 18, 1))
+        record_ticket_event(ticket, 'submit', occurred_at=datetime(2026, 9, 18, 3))
+        snapshot = TicketTimingSnapshot(ticket_id=ticket.id, cycle_no=1,
+                                         handling_seconds=28800, algorithm_version=1)
+        db.session.add(snapshot)
+        db.session.commit()
+        report = reconcile()
+        assert report['rows'][0]['settled_person_days'] == 1
+        assert report['rows'][0]['candidate_person_days'] == .5
+        assert report['rows'][0]['difference'] == -.5
+        assert not db.session.dirty and not db.session.new
+        assert snapshot.handling_seconds == 28800
+        assert snapshot.algorithm_version == 1

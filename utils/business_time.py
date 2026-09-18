@@ -198,6 +198,59 @@ def person_days(seconds, hours_per_day=8):
 FIELD_HALF_DAY_SECONDS = 4 * 60 * 60
 
 
+def effective_intervals(intervals, exclusions=()):
+    """UTC interval union with holes removed, reusable across per-task calculations."""
+    rows = [(_as_utc(a), _as_utc(b)) for a, b in intervals if a is not None and b is not None and b >= a]
+    if not rows:
+        return []
+    lower, upper = min(a for a, _ in rows), max(b for _, b in rows)
+    merged = _merge_intervals(rows, lower, upper)
+    holes = _merge_intervals(exclusions, lower, upper)
+    result = []
+    for start, end in merged:
+        cursor = start
+        for left, right in holes:
+            if right <= cursor or left >= end:
+                continue
+            if left > cursor:
+                result.append((cursor, min(left, end)))
+            cursor = max(cursor, right)
+            if cursor >= end:
+                break
+        if cursor < end:
+            result.append((cursor, end))
+    return result
+
+
+def interval_person_days(intervals, exclusions=()):
+    """北京自然日半天人天；同一人的 UTC 执行段先并集，再扣除挂起。
+
+    无记录返回 None，明确的零时长返回 0。人员之间由调用方分别计算后
+    相加，禁止把多人区间混成一个区间或按段分别向上取整。
+    """
+    rows = list(intervals)
+    if not rows or any(a is None or b is None for a, b in rows):
+        return None
+    rows = [(_as_utc(a), _as_utc(b)) for a, b in rows]
+    if any(b < a for a, b in rows):
+        return None
+    lower, upper = min(a for a, _ in rows), max(b for _, b in rows)
+    merged = _merge_intervals(rows, lower, upper)
+    days = {}
+    for start, end in merged:
+        current = start.astimezone(BEIJING)
+        end = end.astimezone(BEIJING)
+        while current < end:
+            right = min(end, datetime.combine(current.date() + timedelta(days=1),
+                                               time.min, tzinfo=BEIJING))
+            seconds = (right - current).total_seconds() - overlap_seconds(
+                (current, right), exclusions)
+            days[current.date()] = days.get(current.date(), 0) + max(seconds, 0)
+            current = right
+    return sum(0 if seconds <= 0 else .5 if seconds <= FIELD_HALF_DAY_SECONDS else 1
+               for seconds in days.values())
+
+
 def field_person_days(start_local, end_local):
     """现场工时按自然日半天粒度折算人天（巡检任务新口径）。
 
@@ -209,7 +262,7 @@ def field_person_days(start_local, end_local):
     - 跨日累加，周末与法定节假日照计（现场出勤即计）；
     - ``start``/``end`` 缺失或 ``end < start`` 返回 ``None``，由调用方回退存储值。
 
-    该口径与工单的 ``person_days``（工作时长 ÷ 8 小时）不同，工单计时不受影响。
+    工单新快照使用同一半天粒度；历史快照保留 ``person_days`` 旧口径。
     """
     if start_local is None or end_local is None:
         return None

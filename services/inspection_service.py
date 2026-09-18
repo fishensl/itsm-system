@@ -259,6 +259,9 @@ def _sync_task_to_reviewing(i, current_user_id=None):
     task = _task_from_inspection(i)
     if not task:
         return None
+    InspectionTask.query.filter_by(id=task.id).with_for_update().first()
+    from services.execution_service import require_closed_execution
+    require_closed_execution('task', task.id)
     if task.status in (TASK_RUNNING, TASK_RETURNED):
         apply_task_status(task, TASK_REVIEWING)
     elif task.status == TASK_PENDING:
@@ -283,7 +286,8 @@ def upload_report_for_task(task_id, report_path, conclusion, current_user_id,
                            config_zip_device_id=None, config_zip_skip_reason='',
                            config_texts=None, config_text_skip_reason='',
                            topology_file_path='', topology_file_name='', topology_skip_reason='',
-                           asset_list_path='', asset_list_file_name='', asset_list_skip_reason=''):
+                           asset_list_path='', asset_list_file_name='', asset_list_skip_reason='',
+                           material_sources=None):
     """工程师从任务上传现场报告（全套资料）→ 自动生成/复用巡检记录并提交审核。
 
     全套资料（V22）：巡检报告（必传默认，可配置豁免）+ 完整配置包 config_zip +
@@ -301,7 +305,7 @@ def upload_report_for_task(task_id, report_path, conclusion, current_user_id,
     """
     from .submission_version_service import add_asset
 
-    task = InspectionTask.query.get_or_404(task_id)
+    task = InspectionTask.query.filter_by(id=task_id).populate_existing().with_for_update().first_or_404()
     if task.status not in (TASK_RUNNING, TASK_RETURNED, TASK_REVIEWING, TASK_PENDING, TASK_DONE):
         raise ServiceError('任务状态「%s」不允许上传报告（仅执行中/退回修改/待审核/待执行/已完成的任务可上传）' % task.status)
 
@@ -367,7 +371,8 @@ def upload_report_for_task(task_id, report_path, conclusion, current_user_id,
     version = add_version(
         'inspection', inspection.id,
         report_file=report_path,
-        content={'conclusion': conclusion or '', 'remark': remark or ''},
+        content={'conclusion': conclusion or '', 'remark': remark or '',
+                 'material_sources': list((material_sources or {}).values())},
         submitted_by_user_id=current_user_id,
         review_status=REVIEW_PENDING if submit_review else '',
         assigned_reviewer_id=assigned_reviewer_id,
@@ -397,7 +402,7 @@ def supplement_report_assets_for_task(
         report_path='', conclusion='', remark='',
         config_zip_path='', config_zip_file_name='', config_zip_device_id=None,
         config_texts=None, topology_file_path='', topology_file_name='',
-        asset_list_path='', asset_list_file_name=''):
+        asset_list_path='', asset_list_file_name='', material_sources=None):
     """向任务最近一次巡检提交版本补充资料，不重复提交审核、不改变任务状态。
 
     补传资料属于原提交版本的一部分：待审核期间可把漏传的配置/资产表补齐；
@@ -433,7 +438,7 @@ def supplement_report_assets_for_task(
             version.report_file = report_path
     if conclusion:
         inspection.conclusion = conclusion
-    if conclusion or remark:
+    if conclusion or remark or material_sources:
         content = parse_json(version.content_json, {}, 'submission_versions.content_json')
         if not isinstance(content, dict):
             content = {}
@@ -445,6 +450,7 @@ def supplement_report_assets_for_task(
             'submitted_by': current_user_name,
             'conclusion': conclusion or '',
             'remark': remark or '',
+            'material_sources': list((material_sources or {}).values()),
         })
         content['supplements'] = supplements
         version.content_json = dumps_json(content)

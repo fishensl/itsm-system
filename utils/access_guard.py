@@ -27,6 +27,7 @@ _EXTERNAL_API_PREFIXES = (
     '/api/security/credential-envelope',
 )
 _EXTERNAL_API_EXACT = {
+    '/api/dashboard/field-tasks',
     '/api/dashboard/overview', '/api/meta/entities', '/api/dicts/tickets', '/api/dicts/devices',
     '/api/dicts/rack', '/api/dicts/faults',
     '/api/fault-categories',

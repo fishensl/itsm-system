@@ -25,6 +25,8 @@ export interface RackItem {
 }
 
 export interface RackInstall {
+  serial_number?: string
+  device_type?: string
   is_in_use?: boolean | null
   id: number
   rack_id: number

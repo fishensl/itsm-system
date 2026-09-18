@@ -52,6 +52,42 @@ def test_safe_config_archive_and_text_are_accepted():
     assert check(b'hostname core\ninterface vlan 10', 'config.cfg')[0]
 
 
+def test_nested_config_archives_are_accepted_without_extraction(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    data = archive([('核心交换机/配置.cfg', b'hostname core')])
+    for _ in range(3):
+        data = archive([('设备资料.zip', data)])
+    assert check(data, '全套配置.zip')[0]
+    assert list(tmp_path.iterdir()) == []
+    assert not check(archive([('too-deep.zip', data)]), '全套配置.zip')[0]
+
+
+@pytest.mark.parametrize('name,data', [('../escape.cfg', b'hostname test'),
+                                      ('run.exe', b'MZ executable'),
+                                      ('script.cfg', b'<script>unsafe</script>'),
+                                      ('fake.zip', b'not a zip'),
+                                      ('bomb.cfg', b'A' * (2 * 1024 * 1024))],
+                         ids=['traversal', 'executable', 'script', 'fake-zip', 'zip-bomb'])
+def test_nested_archive_keeps_content_and_path_checks(name, data):
+    nested = archive([(name, data)])
+    assert not check(archive([('nested.zip', nested)]), 'config.zip')[0]
+
+
+def test_nested_archives_share_size_and_entry_budgets(monkeypatch):
+    from utils import upload_content
+    data = archive([('one.zip', archive([('a.cfg', b'abc')])),
+                    ('two.zip', archive([('b.cfg', b'def')]))])
+    monkeypatch.setattr(upload_content, 'MAX_ARCHIVE_ENTRIES', 3)
+    assert not check(data, 'config.zip')[0]  # Each zip fits separately, combined count does not.
+    monkeypatch.setattr(upload_content, 'MAX_ARCHIVE_ENTRIES', 2000)
+    inner = archive([('a.cfg', b'abc' * 100)], zipfile.ZIP_STORED)
+    data = archive([('one.zip', inner), ('two.zip', inner)])
+    stream = io.BytesIO(data)
+    with pytest.raises(upload_content.UnsafeUpload, match='展开大小'):
+        upload_content.inspect_content(stream, '.zip', budget=len(inner) * 2 + 400)
+    assert stream.tell() == 0
+
+
 def test_asset_workbook_rejects_formula_and_accepts_values():
     from openpyxl import Workbook
     workbook = Workbook()

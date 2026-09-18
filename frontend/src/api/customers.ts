@@ -30,6 +30,7 @@ export interface Customer {
   onsite_phone: string
   onsite_office: string
   has_drill: boolean
+  auto_inspection_tasks: boolean
   inspection_frequency: string
   device_count: number
   category_name: string
@@ -90,6 +91,12 @@ export const CONTRACT_STATUS_TAG: Record<string, 'primary' | 'success' | 'warnin
 /** 等级值 → 中文显示文本（auto 为「自动（智能定级）」） */
 export const CUSTOMER_LEVEL_LABELS: Record<string, string> = {
   auto: '自动',
+}
+
+export function setCustomerAutoInspection(id: number, enabled: boolean) {
+  return request<{ auto_inspection_tasks: boolean }>({
+    url: `/api/customers/${id}/auto-inspection`, method: 'PUT', data: { enabled },
+  })
 }
 
 export function fetchCustomers(params: CustomerQuery) {

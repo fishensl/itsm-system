@@ -1,7 +1,7 @@
 """合同自动巡检任务生成器"""
 from datetime import date, timedelta
 from flask import current_app
-from models import db, Contract, InspectionTask, InspectionTemplate
+from models import db, Customer, Contract, InspectionTask, InspectionTemplate
 from utils.constants import CONTRACT_ACTIVE, CONTRACT_SIGNED, TASK_PENDING
 
 
@@ -44,7 +44,10 @@ def generate_contract_tasks(contract_id=None, to_date=None, dry_run=False):
     if to_date is None:
         to_date = date.today()
 
-    query = Contract.query.filter(
+    query = Contract.query.join(Customer, Contract.customer_id == Customer.id).filter(
+        Customer.auto_inspection_tasks.is_(True),
+        db.or_(Customer.contract_end_date.is_(None), Customer.contract_end_date >= date.today()),
+        db.or_(Contract.end_date.is_(None), Contract.end_date >= date.today()),
         Contract.inspection_frequency != '',
         Contract.inspection_frequency.isnot(None),
         Contract.auto_generate_tasks == True,

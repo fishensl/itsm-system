@@ -27,7 +27,7 @@
           <span v-if="detail.timing?.active" class="timing-note">（截至当前）</span>
         </el-descriptions-item>
         <el-descriptions-item :label="label('handling_person_days', '实际人天')">
-          {{ detail.timing ? `${detail.timing.handling_person_days} 人天` : '-' }}
+          {{ detail.timing?.handling_person_days != null ? `${detail.timing.handling_person_days} 人天` : '待核定' }}
         </el-descriptions-item>
         <el-descriptions-item :label="label('timing_source', '计时来源')">
           <router-link v-if="detail.timing?.source === 'ticket' && detail.ticket_id"

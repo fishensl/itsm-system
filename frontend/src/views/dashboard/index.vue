@@ -1,5 +1,6 @@
 <template>
   <div class="page-container">
+    <FieldWorkbench v-if="fieldUser.hasPerm('task:phase:record')" />
     <el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false" />
     <div v-else v-loading="loading">
     <!-- 统计卡（桌面一行 8 卡） -->
@@ -119,6 +120,9 @@
 </template>
 
 <script setup lang="ts">
+import FieldWorkbench from '@/components/FieldWorkbench.vue'
+import { useUserStore } from '@/stores/user'
+const fieldUser = useUserStore()
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight } from '@element-plus/icons-vue'

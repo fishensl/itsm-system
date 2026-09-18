@@ -67,6 +67,8 @@ install_service() {
         /etc/systemd/system/itsm-backup-failsafe.timer
 
     systemctl daemon-reload
-    systemctl enable --now itsm-backup.timer
+    if [ "${ITSM_DEFER_SERVICE_START:-0}" != 1 ]; then
+        systemctl enable --now itsm-backup.timer
+    fi
     return 0
 }

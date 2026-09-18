@@ -22,7 +22,7 @@ export interface Fault {
   recovery_time?: string
   handling_started_at?: string
   handling_duration?: string
-  handling_person_days?: number
+  handling_person_days?: number | null
   timing_source?: string
   timing?: TicketTiming
   created_at?: string

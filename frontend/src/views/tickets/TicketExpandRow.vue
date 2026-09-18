@@ -66,7 +66,8 @@
           <span v-if="detail.timing?.active" class="timing-note">（截至当前）</span>
         </el-descriptions-item>
         <el-descriptions-item :label="label('handling_person_days', '实际人天')">
-          {{ detail.timing ? `${detail.timing.handling_person_days} 人天` : '-' }}
+          {{ detail.timing?.handling_person_days != null ? `${detail.timing.handling_person_days} 人天` : '待核定' }}
+          <span class="timing-note">（{{ detail.timing?.effort_rule === 'natural_half_day_v2' ? '自然日半天粒度' : '历史小时折算' }}）</span>
         </el-descriptions-item>
         <el-descriptions-item :label="label('closure_duration', '闭环时长')">
           {{ detail.timing?.closure_duration_text || '-' }}

@@ -2,7 +2,7 @@
 """巡检域模型（模板/任务/记录/巡检员）"""
 from datetime import datetime
 from models.base import db
-from utils.constants import TASK_PENDING
+from utils.constants import TASK_PENDING, TASK_WORK_ONSITE
 from utils.json_fields import parse_json
 
 
@@ -243,6 +243,9 @@ class InspectionTask(db.Model):
     arrived_at = db.Column(db.DateTime, nullable=True)
     field_ended_at = db.Column(db.DateTime, nullable=True)
     returned_at = db.Column(db.DateTime, nullable=True)
+    work_mode = db.Column(db.String(16), nullable=False, default=TASK_WORK_ONSITE, server_default=TASK_WORK_ONSITE)
+    work_mode_reason = db.Column(db.String(500), nullable=False, default='', server_default='')
+    phase_version = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     inspector_ids = db.Column(db.String(256), default='')     # 逗号分隔的巡检人员 ID 列表
     device_ids_json = db.Column(db.Text, default='[]')         # 设备ID列表
     priority = db.Column(db.String(16), default='中')
@@ -270,6 +273,38 @@ class InspectionTask(db.Model):
     contract_rel = db.relationship('Contract', backref='generated_tasks')
     assignee_rel = db.relationship('User', foreign_keys=[assigned_to_user_id], backref='assigned_inspection_tasks')
     dispatcher_rel = db.relationship('User', foreign_keys=[dispatched_by], backref='dispatched_inspection_tasks')
+
+
+class TaskPhaseEvent(db.Model):
+    """Append-only phase revisions; local timestamps retain Beijing semantics."""
+    __tablename__ = 'task_phase_events'
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey('inspection_tasks.id'), nullable=False)
+    phase = db.Column(db.String(24), nullable=False)
+    phase_version = db.Column(db.Integer, nullable=False)
+    occurred_at = db.Column(db.DateTime)
+    previous_at = db.Column(db.DateTime)
+    recorded_at = db.Column(db.DateTime, nullable=False)
+    actor_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    actor_name = db.Column(db.String(64), nullable=False)
+    source = db.Column(db.String(24), nullable=False)
+    reason = db.Column(db.String(500), nullable=False, default='')
+    supersedes_id = db.Column(db.Integer, db.ForeignKey('task_phase_events.id'))
+    __table_args__ = (
+        db.UniqueConstraint('task_id', 'phase_version', name='uq_task_phase_event_version'),
+        db.Index('ix_task_phase_event_task_time', 'task_id', 'recorded_at'),
+    )
+
+
+class TaskMaterialDraft(db.Model):
+    __tablename__ = 'task_material_drafts'
+    id = db.Column(db.Integer, primary_key=True)
+    task_id = db.Column(db.Integer, db.ForeignKey('inspection_tasks.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    payload_encrypted = db.Column(db.Text, nullable=False)
+    version = db.Column(db.Integer, nullable=False, default=1)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (db.UniqueConstraint('task_id', 'user_id', name='uq_task_material_draft_owner'),)
 
 
 class Inspection(db.Model):

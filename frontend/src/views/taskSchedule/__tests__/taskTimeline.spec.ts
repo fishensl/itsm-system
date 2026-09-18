@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('@/utils/request', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
-vi.mock('@/api/taskSchedule', () => ({ punchTaskPhase: vi.fn() }))
+vi.mock('@/api/taskSchedule', () => ({ punchTaskPhase: vi.fn(), fetchPhaseHistory: vi.fn() }))
 
 import { punchTaskPhase } from '@/api/taskSchedule'
 import { useUiStore } from '@/stores/ui'
@@ -13,12 +13,16 @@ import TaskTimeline from '../TaskTimeline.vue'
 const punchMock = vi.mocked(punchTaskPhase)
 
 const stubs = {
+  'el-empty': true,
+  'el-pagination': true,
+  'el-dialog': true,
+  'el-input': { props: ['modelValue'], emits: ['update:modelValue'], template: '<input class="reason-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' },
   'el-button': {
     emits: ['click'],
     template: '<button class="btn-stub" @click="$emit(\'click\')"><slot /></button>',
   },
   'el-date-picker': {
-    props: ['modelValue'],
+    props: ['modelValue', 'size'],
     emits: ['update:modelValue'],
     template: '<input class="picker-stub" :value="modelValue"'
       + ' @input="$emit(\'update:modelValue\', $event.target.value)" />',
@@ -28,6 +32,7 @@ const stubs = {
 function makeTask(overrides: Record<string, unknown> = {}) {
   return {
     id: 9,
+    next_action: 'depart',
     title: '阶段任务',
     departed_at: '',
     arrived_at: '',
@@ -51,7 +56,7 @@ function mountTimeline(task: unknown, permissions: string[] = ['task:schedule'])
   const pinia = createPinia()
   setActivePinia(pinia)
   useUserStore().user = {
-    id: 1, username: 'eng', role: 'operator', roles: ['operator'], permissions,
+    id: 1, username: 'eng', role: 'operator', roles: ['operator'], permissions, is_supervisor: true,
   } as never
   return mount(TaskTimeline, {
     props: { task: task as never },
@@ -92,11 +97,13 @@ describe('TaskTimeline', () => {
     const wrapper = mountTimeline(makeTask({ departed_at: '2026-09-10 07:30' }))
     await buttonOf(wrapper, 0, '修改')!.trigger('click')
     await wrapper.find('.picker-stub').setValue('2026-09-10T07:00')
+    await wrapper.find('.reason-stub').setValue('核对出发记录')
     await buttonOf(wrapper, 0, '确定')!.trigger('click')
     await flushPromises()
     expect(punchMock).toHaveBeenCalledWith(9, {
       phase: 'depart',
       occurred_at: '2026-09-10T07:00',
+      reason: '核对出发记录',
     })
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })

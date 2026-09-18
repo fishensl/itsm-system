@@ -15,13 +15,15 @@ export interface TicketTiming {
   response_duration_text: string
   handling_seconds: number
   handling_duration_text: string
-  handling_person_days: number
+  handling_person_days: number | null
   closure_seconds: number | null
   closure_duration_text: string
   suspended_business_seconds: number
   is_estimated: boolean
   estimate_reason: string
   finish_source: string
+  effort_rule?: string
+  timing_quality?: 'historical' | 'unknown' | 'estimated' | 'complete'
   algorithm_version: number
   calendar_version: string
   active: boolean
@@ -76,7 +78,7 @@ export interface Ticket {
   handling_finished_at: string
   response_duration: string
   handling_duration: string
-  handling_person_days: number
+  handling_person_days: number | null
   closure_duration: string
   timing_source: string
   timing: TicketTiming

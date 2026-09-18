@@ -159,3 +159,39 @@ def test_http_permission_and_admin_delete(admin_client, viewer_client, app):
         assert response.get_json()['data']['file_removed'] is True
     finally:
         shutil.rmtree(os.path.dirname(path), ignore_errors=True)
+
+def test_deleting_shared_version_preserves_other_version_file(app, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    rel, path = _write_file('shared', 'report.docx')
+    _, first, _ = _seed(app, review_status=REVIEW_PENDING, files=[rel])
+    _, second, _ = _seed(app, review_status=REVIEW_PENDING, files=[rel])
+    with app.app_context():
+        assert delete_version(first, is_admin=True)['files_removed'] == 0
+        assert os.path.isfile(path)
+        assert db.session.get(SubmissionVersion, second).report_file == rel
+        assert delete_version(second, is_admin=True)['files_removed'] == 1
+
+
+def test_deleting_version_preserves_adopted_draft_and_corrupt_draft_blocks_cleanup(app, tmp_path, monkeypatch):
+    from models import InspectionTask, TaskMaterialDraft, User
+    from utils.crypto import encrypt_password
+    from utils.json_fields import dumps_json
+    monkeypatch.chdir(tmp_path)
+    rel, path = _write_file('draft-reference', 'report.docx')
+    inspection_id, version_id, _ = _seed(app, review_status=REVIEW_PENDING, files=[rel])
+    with app.app_context():
+        inspection = db.session.get(Inspection, inspection_id)
+        task = InspectionTask(title='保留草稿', customer_id=inspection.customer_id)
+        db.session.add(task)
+        db.session.flush()
+        draft = TaskMaterialDraft(task_id=task.id, user_id=User.query.first().id,
+            payload_encrypted=encrypt_password(dumps_json({'config_texts': [], 'report_path': rel})))
+        db.session.add(draft)
+        db.session.commit()
+        assert delete_version(version_id, is_admin=True)['files_removed'] == 0
+        assert os.path.isfile(path)
+        draft.payload_encrypted = 'broken'
+        db.session.commit()
+        with pytest.raises(ServiceError):
+            delete_upload_file(rel, is_admin=True)
+        assert os.path.isfile(path)

@@ -233,7 +233,12 @@ def assign_ticket(ticket_id, assignee, current_user_name, remark='', visit_at=No
 def accept_ticket(ticket_id, current_user_name, remark=''):
     """接单：直接进入处理中"""
     t = Ticket.query.get_or_404(ticket_id)
-    now = datetime.utcnow()
+    return accept_ticket_in_transaction(t, current_user_name, remark)
+
+
+def accept_ticket_in_transaction(t, current_user_name, remark='', now=None):
+    """Shared transition for the existing accept action and personal workbench start."""
+    now = now or datetime.utcnow()
     t.accepted_at = now
     t.started_at = now
     old = _transition(t, TICKET_PROCESSING, current_user_name, remark or '已接单，开始处理')
@@ -251,7 +256,9 @@ def submit_ticket(ticket_id, current_user_name, remark='', diagnosis=None, solut
     Ticket.report_file 指向最新提交的报告；退回后修改可再次提交，历史版本全部保留。
     note 为工程师提交备注（不便写入报告的实际说明）。
     """
-    t = Ticket.query.get_or_404(ticket_id)
+    t = Ticket.query.filter_by(id=ticket_id).populate_existing().with_for_update().first_or_404()
+    from services.execution_service import require_closed_execution
+    require_closed_execution('ticket', t.id)
     if t.status not in (TICKET_PROCESSING, TICKET_SUSPENDED):
         raise ServiceError(f'工单当前状态 "{t.status}" 不能提交审核（仅处理中/已挂起可提交）')
     if diagnosis is not None:

@@ -108,3 +108,17 @@ def test_field_person_days_returns_none_for_missing_or_inverted_bounds():
     # 同一时刻没有重叠 → 0，不算人天。
     assert field_person_days(
         datetime(2026, 8, 24, 9, 0), datetime(2026, 8, 24, 9, 0)) == 0.0
+
+
+def test_interval_effort_unions_before_rounding_and_subtracts_suspension():
+    from utils.business_time import interval_person_days
+    def at(hour):
+        return datetime(2026, 9, 19, hour)  # UTC; Saturday in Beijing
+    assert interval_person_days([(at(1), at(2)), (at(3), at(4))]) == .5
+    assert interval_person_days([(at(1), at(4)), (at(2), at(5))]) == .5
+    assert interval_person_days([(at(1), at(6))]) == 1
+    assert interval_person_days([(at(1), at(6))], [(at(2), at(4)), (at(3), at(5))]) == .5
+    assert interval_person_days([(at(15), at(17))]) == 1  # Beijing midnight
+    assert interval_person_days([(None, at(2))]) is None
+    assert interval_person_days([(at(2), at(1))]) is None
+    assert interval_person_days([(at(1), at(1))]) == 0

@@ -16,6 +16,7 @@ from flask_login import login_required, current_user
 from sqlalchemy.orm import joinedload, selectinload
 
 from blueprints.vue_api import vue_api_bp, ok, fail
+from utils.upload import save_uploaded_file
 from models import db
 from utils.permission import require_permission
 from utils.operation_token import require_op_token
@@ -142,6 +143,8 @@ def api_rack_cabinet_detail(rack_id):
         installs.append({
             'id': i.id,
             'device_id': i.device_id,
+            'device_type': i.device_rel.device_type if i.device_rel else '',
+            'serial_number': i.device_rel.serial_number if i.device_rel else '',
             'is_in_use': i.device_rel.is_in_use if i.device_rel else None,
             'name': name,
             'brand': brand,
@@ -709,7 +712,7 @@ def api_topology_upload():
     from uuid import uuid4
     safe_name = f"{base}_{uuid4().hex}{e}"
     full_path = os.path.join(upload_dir, safe_name)
-    f.save(full_path)
+    save_uploaded_file(f, full_path)
 
     region_id = request.form.get('region_id', type=int)
     topo_type = request.form.get('topo_type') or '网络拓扑图'

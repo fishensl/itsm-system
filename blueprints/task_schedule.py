@@ -17,6 +17,7 @@ from flask import (Blueprint, request, redirect, url_for,
 from flask_login import login_required, current_user
 from sqlalchemy import or_
 
+from utils.upload import save_uploaded_file
 from models import db, InspectionTask, User
 from utils.constants import (
     REVIEW_PENDING,
@@ -517,7 +518,7 @@ def upload_report(task_id):
     folder = '/'.join(('uploads', 'inspection_reports', str(task.id), uuid4().hex))
     os.makedirs(os.path.join('static', folder), exist_ok=True)
     rel_path = '/'.join((folder, safe_name))
-    f.save(os.path.join('static', rel_path))
+    save_uploaded_file(f, os.path.join('static', rel_path))
     conclusion = (request.form.get('conclusion') or '').strip()
     remark = (request.form.get('remark') or '').strip()
     try:
@@ -781,7 +782,10 @@ def quick_add():
 @require_permission('task:schedule')
 def delete_task(task_id):
     """删除任务"""
-    task = InspectionTask.query.get_or_404(task_id)
+    task = InspectionTask.query.filter_by(id=task_id).with_for_update().first_or_404()
+    from services.execution_service import has_execution_history
+    if has_execution_history('task', [task_id]):
+        return jsonify(success=False, error='任务已有个人实施记录，不能删除'), 409
     db.session.delete(task)
     db.session.commit()
     flash('任务已删除', 'success')
@@ -914,6 +918,11 @@ def batch_delete():
     ids = _parse_ids(request.form)
     if not ids:
         return jsonify(success=False, error='未选择任务'), 400
+
+    InspectionTask.query.filter(InspectionTask.id.in_(ids)).order_by(InspectionTask.id).with_for_update().all()
+    from services.execution_service import has_execution_history
+    if has_execution_history('task', ids):
+        return jsonify(success=False, error='所选任务包含个人实施记录，不能删除'), 409
 
     count = (InspectionTask.query
              .filter(InspectionTask.id.in_(ids))

@@ -44,11 +44,10 @@ def _generate_for_customer_in_session(c, today, year_start, year_end, existing):
     existing: {(customer_id, planned_start)} 集合，会被原地更新。
     Returns: 新建任务数。
     """
-    if not c.inspection_frequency:
+    if not c.inspection_frequency or not c.auto_inspection_tasks:
         return 0
     # V28: 客户合同已过期 → 不再自动生成巡检（合同期外不安排任务）
-    from utils.customer_contract import contract_expired
-    if contract_expired(c):
+    if c.contract_end_date and c.contract_end_date < today:
         c.last_generated_date = today
         return 0
     months = _get_frequency_delta(c.inspection_frequency)

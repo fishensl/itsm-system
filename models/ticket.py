@@ -173,6 +173,8 @@ class TicketTimingSnapshot(db.Model):
     started_at_utc = db.Column(db.DateTime, nullable=True)
     finished_at_utc = db.Column(db.DateTime, nullable=True)
     algorithm_version = db.Column(db.Integer, nullable=False, default=1)
+    handling_person_days = db.Column(db.Float, nullable=True)
+    effort_rule = db.Column(db.String(32), nullable=False, default='legacy_hours_v1')
     calendar_version = db.Column(db.Integer, nullable=False, default=1)
     is_estimated = db.Column(db.Boolean, nullable=False, default=False)
     estimate_reason = db.Column(db.String(256), default='')

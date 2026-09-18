@@ -83,5 +83,6 @@ def ticket_fields(ticket, assignee_name='', status=None, customer_name=''):
             fields[-1] = ('处置开始', timing['started_at'])
             fields += [('处置结束', timing['finished_at']),
                 ('累计耗时', timing['handling_duration_text']),
-                ('累计人天', f"{timing['handling_person_days']:.2f} 人天")]
+                ('累计人天', f"{timing['handling_person_days']:.2f} 人天"
+                 if timing['handling_person_days'] is not None else '待核定')]
     return fields

@@ -29,6 +29,17 @@ if [ -f "${APP_DIR}/VERSION" ]; then
 fi
 echo "当前版本: ${OLD_VERSION}"
 
+# Consistent pre-update backup requires all application writers stopped.
+systemctl stop itsm-backup.timer
+if systemctl is-active --quiet itsm-backup.service; then
+    echo "[FATAL] 定时备份仍在运行，请等待其完成后重试" >&2
+    exit 1
+fi
+if systemctl cat itsm-notifications.service >/dev/null 2>&1; then
+    systemctl stop itsm-notifications
+fi
+systemctl stop itsm
+
 # ---- 1. 生成完整配对备份 ----
 echo ""
 echo "[1/6] 备份数据库..."
@@ -194,13 +205,14 @@ git_pull_with_fallback() {
     bundle="${APP_DIR}/backups/itsm-update.bundle"
     if [ -f "${bundle}" ]; then
         echo "  [INFO] 发现离线代码包 backups/itsm-update.bundle，本地应用..."
-        if timeout 60 git pull "${bundle}" "${branch}" 2>/dev/null; then
+        if timeout 60 git pull --ff-only "${bundle}" "${branch}" 2>/dev/null; then
             mv "${bundle}" "${bundle}.used.$(date +%Y%m%d_%H%M%S)" 2>/dev/null || rm -f "${bundle}"
             rm -f "${bundle}.sha256"
             echo "  [OK] 代码已更新（本地 bundle，零网络依赖）"
             return 0
         else
-            echo "  [WARN] bundle 应用失败（可能已最新/损坏），继续网络拉取"
+            echo "  [FATAL] 离线 bundle 应用失败，禁止回退联网拉取" >&2
+            return 1
         fi
     fi
     if [ -n "${ITSM_PROXY_LIST}" ]; then
@@ -310,10 +322,18 @@ fi
 echo "[5/6] 更新 Python 依赖..."
 # cairosvg（SVG→PDF，V20.3 在线拓扑自动生成 PDF）需要 libcairo2 系统库
 if ! dpkg -s libcairo2 >/dev/null 2>&1; then
+    if [ -n "${OFFLINE_EXPECTED_COMMIT:-}" ]; then
+        echo "[FATAL] 离线部署缺少系统依赖libcairo2" >&2
+        exit 1
+    fi
     apt-get install -y -qq libcairo2
 fi
 # unzip：离线 Vue 构建产物的唯一系统解压依赖；不再为本地构建无条件安装 zip。
 if ! dpkg -s unzip >/dev/null 2>&1; then
+    if [ -n "${OFFLINE_EXPECTED_COMMIT:-}" ]; then
+        echo "[FATAL] 离线部署缺少系统依赖unzip" >&2
+        exit 1
+    fi
     apt-get install -y -qq unzip
 fi
 if [ -n "${OFFLINE_EXPECTED_COMMIT:-}" ]; then
@@ -325,6 +345,10 @@ fi
 
 # ---- 5.5 drawio webapp（V20 在线拓扑，gitignore 不入库，缺失则补拉）----
 if [ ! -f "${APP_DIR}/static/vendor/drawio/index.html" ]; then
+    if [ -n "${OFFLINE_EXPECTED_COMMIT:-}" ]; then
+        echo "[FATAL] 离线部署缺少drawio，停止" >&2
+        exit 1
+    fi
     echo "[5.5/6] 拉取 drawio webapp..."
     bash "${APP_DIR}/scripts/fetch-drawio.sh" || echo "  [WARN] drawio 拉取失败，可稍后重跑"
 fi
@@ -389,6 +413,11 @@ if [ -f "${LOCAL_ZIP}" ]; then
     if deploy_vue_dist "${LOCAL_ZIP}" "${LOCAL_ZIP_SHA}"; then
         VUE_DEPLOYED=true
     fi
+fi
+
+if [ -n "${OFFLINE_EXPECTED_COMMIT:-}" ] && [ "${VUE_DEPLOYED}" != true ]; then
+    echo "[FATAL] 离线前端包校验或部署失败，禁止网络回退" >&2
+    exit 1
 fi
 
 # 1) 多通道拉取：复用 [3/6] 探测结果（ITSM_AVAILABLE），按优先级（代理 → 直连 → 镜像）下载
@@ -480,7 +509,7 @@ ITSM_SECRET_KEY="$(grep -E '^ITSM_SECRET_KEY=' .env 2>/dev/null | cut -d= -f2-)"
 ITSM_DATABASE_URI="$(grep -E '^ITSM_DATABASE_URI=' .env 2>/dev/null | cut -d= -f2-)" \
 ITSM_ENV=production \
 FLASK_ENV=production \
-"${VENV}/bin/python" -c "from app import create_app, init_db; init_db(create_app()); print('[OK] schema + seed 已同步')"
+"${VENV}/bin/python" -c "from app import create_app, init_db; init_db(create_app({'RELEASE_MIGRATION': True})); print('[OK] schema + seed 已同步')"
 
 # ---- 6.5 重新安装 systemd service（路径自适配）----
 echo "[6.5/7] 重新安装 systemd service..."
@@ -503,6 +532,14 @@ echo ""
 echo "============================================"
 echo "  版本变更: ${OLD_VERSION} → ${NEW_VERSION}"
 echo "============================================"
+
+if [ "${ITSM_DEFER_SERVICE_START:-0}" = 1 ]; then
+    if [ -f "${APP_DIR}/scripts/install-notification-worker.sh" ]; then
+        bash "${APP_DIR}/scripts/install-notification-worker.sh" "${APP_DIR}"
+    fi
+    echo "[OK] 代码、依赖、前端、迁移已应用；服务保持停止，等待维护窗口验收。"
+    exit 0
+fi
 
 # ---- 7. 重启服务 ----
 echo ""

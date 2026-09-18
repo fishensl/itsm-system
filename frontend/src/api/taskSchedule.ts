@@ -1,7 +1,18 @@
 import request from '@/utils/request'
+
+export interface TaskPhaseEvent {
+  id: number; phase: string; phase_version: number; occurred_at: string | null
+  previous_at: string | null; recorded_at: string; actor_name: string
+  source: string; reason: string; supersedes_id: number | null
+}
+export function fetchPhaseHistory(id: number, page = 1) {
+  return request<{ items: TaskPhaseEvent[]; total: number; page: number }>({
+    url: `/api/task-schedule/${id}/phase-history`, params: { page }, method: 'GET',
+  })
+}
 import type { WorkCalendarData } from '@/utils/workCalendar'
 
-export type TaskPhaseCode = 'depart' | 'arrive' | 'field_end' | 'return'
+export type TaskPhaseCode = 'depart' | 'arrive' | 'start' | 'field_end' | 'return'
 
 export interface TaskTimingSegments {
   travel_out_seconds: number | null
@@ -27,6 +38,12 @@ export interface TaskTimingPayload {
 }
 
 export interface TaskScheduleItem {
+  participant_user_ids?: number[]
+  work_mode?: 'onsite' | 'remote' | 'resident'
+  work_mode_reason?: string
+  phase_version?: number
+  not_applicable_phases?: TaskPhaseCode[]
+  next_action?: TaskPhaseCode | null
   id: number
   title: string
   status: string
@@ -125,7 +142,7 @@ export function fetchTaskWorkCalendar() {
 
 export function punchTaskPhase(
   id: number,
-  payload: { phase: TaskPhaseCode; occurred_at?: string; clear?: boolean },
+  payload: { phase: TaskPhaseCode; occurred_at?: string; clear?: boolean; expected_version?: number; reason?: string },
 ) {
   return request<TaskTimingPayload>({
     url: `/api/task-schedule/${id}/phase`,

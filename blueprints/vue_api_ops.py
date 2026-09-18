@@ -14,6 +14,7 @@ from sqlalchemy import text as sa_text, or_, func
 from sqlalchemy.orm import joinedload
 
 from blueprints.vue_api import vue_api_bp, ok, fail
+from utils.upload import save_uploaded_file
 from models import db
 from utils import constants as _const
 from utils.business_time import format_beijing
@@ -22,6 +23,36 @@ from utils.permission import require_permission
 
 
 # ==================== 知识库 ====================
+@vue_api_bp.route('/api/inspections/command-profiles', methods=['GET', 'POST'])
+@login_required
+@require_permission('inspection:view')
+def api_command_profiles():
+    from services.command_profile_service import list_profiles, create_profile
+    from domain_metadata.command_profiles import CAPTURE_CATEGORIES, PROFILE_TEXT_FIELDS
+    from services.base import ServiceError
+    if request.method == 'GET':
+        return ok({'items': list_profiles(current_user), 'categories': CAPTURE_CATEGORIES,
+                   'fields': PROFILE_TEXT_FIELDS})
+    try:
+        return ok(create_profile(request.get_json(silent=True), current_user))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code)
+
+
+@vue_api_bp.route('/api/inspections/command-profiles/<int:profile_id>/<action>', methods=['POST'])
+@login_required
+@require_permission('inspection:profile:publish')
+def api_command_profile_publish(profile_id, action):
+    from services.command_profile_service import publish_profile
+    from services.base import ServiceError
+    if action not in ('publish', 'disable'):
+        return fail('操作不存在', 404)
+    try:
+        return ok(publish_profile(profile_id, current_user, disable=action == 'disable'))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code)
+
+
 KB_CATEGORIES = ['故障案例', '设备手册', '内部规范', '巡检经验']
 
 # V7 知识库附件保存目录（目录由 create_app 的 _ensure_runtime_dirs 统一创建）
@@ -51,7 +82,7 @@ def _save_kb_attachments(files, kb_id):
             abort(400, description=error)
         safe_name = f'{_uuid.uuid4().hex}{ext}'
         full = os.path.join(sub_dir, safe_name)
-        f.save(full)
+        save_uploaded_file(f, full)
         rel_path = f'uploads/knowledge/{kb_id}/{safe_name}'
         saved.append((f.filename, rel_path, ext, os.path.getsize(full)))
     return saved
@@ -368,6 +399,8 @@ def _fault_payload(f, customer_map=None, ticket_map=None, timing=None):
         'handling_started_at': timing['started_at'],
         'handling_duration': timing['handling_duration_text'],
         'handling_person_days': timing['handling_person_days'],
+        'effort_rule': timing.get('effort_rule_label', '历史小时折算'),
+        'timing_quality': timing.get('timing_quality_label', '历史记录'),
         'timing_source': timing['source'],
         'timing': timing,
         'created_at': f.created_at.strftime('%Y-%m-%d %H:%M') if f.created_at else '',
@@ -1765,14 +1798,21 @@ def api_task_schedule_board():
 
     customer_map = {c.id: c.name for c in _C.query.all()}
     user_map = {u.id: u for u in _U.query.all()}
+    from models import Inspector
+    inspector_users = {str(i.id): i.user_id for i in Inspector.query.filter_by(is_active=True).all()}
     from services.task_schedule_service import local_now as _task_now, task_timing_payload
     timing_now = _task_now()
 
     def payload(t):
+        from services.task_field_service import next_phase
         u = user_map.get(t.assigned_to_user_id)
         timing = task_timing_payload(t, now=timing_now)
         return {
             'id': t.id,
+            'next_action': next_phase(t),
+            'work_mode': t.work_mode, 'work_mode_reason': t.work_mode_reason,
+            'phase_version': t.phase_version,
+            'not_applicable_phases': ['depart', 'arrive', 'return'] if t.work_mode != _const.TASK_WORK_ONSITE else [],
             'title': t.title,
             'status': t.status,
             'priority': t.priority or '',
@@ -1780,6 +1820,7 @@ def api_task_schedule_board():
             'customer_id': t.customer_id,
             'customer_name': customer_map.get(t.customer_id, ''),
             'assignee_id': t.assigned_to_user_id,
+            'participant_user_ids': [inspector_users[token] for token in (t.inspector_ids or '').split(',') if token in inspector_users],
             'assignee_name': (u.realname or u.username) if u else '',
             'planned_start': t.planned_start.isoformat() if t.planned_start else '',
             'planned_end': t.planned_end.isoformat() if t.planned_end else '',
@@ -1952,9 +1993,17 @@ def api_task_schedule_update(task_id):
     from models import InspectionTask as _IT, User as _U
     from datetime import date as _date
     from blueprints.task_schedule import local_now
-    t = _IT.query.get_or_404(task_id)
+    t = _IT.query.filter_by(id=task_id).populate_existing().with_for_update().first_or_404()
     old_status = t.status
     data = request.get_json(silent=True) or {}
+    if 'participant_user_ids' in data:
+        from services.task_schedule_service import set_task_participants
+        from services.base import ServiceError
+        try:
+            set_task_participants(t, data['participant_user_ids'], current_user)
+        except ServiceError as exc:
+            db.session.rollback()
+            return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
     if 'actual_effort' in data:
         return fail('实际人天由实施开始至审核通过的实施耗时自动计算，不能手工修改', 400)
     try:
@@ -2073,62 +2122,136 @@ def _parse_task_phase_time(raw):
 
 @vue_api_bp.route('/api/task-schedule/<int:task_id>/phase', methods=['POST'])
 @login_required
-@require_permission('task:schedule')
 def api_task_schedule_phase(task_id):
-    """任务阶段打点：出发/到达现场/现场结束/返程结束，支持补录与清除。
-
-    不改变任务状态机；顺序倒挂返回 400，写入后同步存储人天并写审计。
-    """
-    from models import InspectionTask as _IT
-    from blueprints.task_schedule import local_now
-    from services.task_schedule_service import (
-        PHASE_CODES, PHASE_FIELDS, recompute_task_effort, task_timing_payload)
-
-    task = _IT.query.get_or_404(task_id)
+    from services.task_field_service import record_phase
+    from services.base import ServiceError
     data = request.get_json(silent=True) or {}
-    phase = (data.get('phase') or '').strip()
-    column = PHASE_CODES.get(phase)
-    if not column:
-        return fail('phase 必须为 depart/arrive/field_end/return', 400)
-    label = dict(PHASE_FIELDS)[column]
+    if not isinstance(data, dict) or not isinstance(data.get('phase'), str):
+        return fail('阶段参数无效', 400)
+    if 'clear' in data and not isinstance(data['clear'], bool):
+        return fail('清除参数无效', 400)
+    if 'expected_version' in data and type(data['expected_version']) is not int:
+        return fail('阶段版本无效', 400)
+    if not isinstance(data.get('reason', ''), str):
+        return fail('说明无效', 400)
+    raw = data.get('occurred_at')
+    correction = 'occurred_at' in data or bool(data.get('clear'))
+    clear = bool(data.get('clear')) or ('occurred_at' in data and not str(raw or '').strip())
+    value = _parse_task_phase_time(raw) if raw else None
+    if raw and value is None:
+        return fail('时间格式不正确', 400)
+    try:
+        payload = record_phase(task_id, current_user, data.get('phase'),
+                  value=value, correction=correction, clear=clear,
+                  ip=request.remote_addr or '', expected_version=data.get('expected_version'),
+                  reason=data.get('reason', ''))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
+    old_status = payload.pop('_status_changed_from', None)
+    if old_status:
+        try:
+            from utils.wecom_notify import notify_task_status_changed
+            from models import InspectionTask
+            notify_task_status_changed(
+                db.session.get(InspectionTask, task_id), old_status,
+                current_user.realname or current_user.username, current_user.id)
+        except Exception:
+            current_app.logger.warning('任务开始通知失败 task_id=%s', task_id, exc_info=True)
+    return ok(payload)
 
-    occurred_raw = data.get('occurred_at')
-    clear = bool(data.get('clear')) or (
-        'occurred_at' in data and not str(occurred_raw or '').strip())
-    if clear:
-        value = None
-    elif occurred_raw is None:
-        value = local_now()
-    else:
-        value = _parse_task_phase_time(occurred_raw)
-        if value is None:
-            return fail('时间格式不正确，应为 YYYY-MM-DD HH:mm', 400)
 
-    old_value = getattr(task, column)
-    setattr(task, column, value)
+@vue_api_bp.route('/api/task-schedule/<int:task_id>/phase-history', methods=['GET'])
+@login_required
+def api_task_phase_history(task_id):
+    from services.task_field_service import phase_history
+    from services.base import ServiceError
+    try:
+        return ok(phase_history(task_id, current_user,
+                                max(1, request.args.get('page', 1, type=int))))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
 
-    # 顺序校验：出发 ≤ 到达 ≤ 开始实施 ≤ 现场结束 ≤ 返程结束（缺失节点跳过）。
-    last_label, last_value = None, None
-    for name, item in (
-            ('出发', task.departed_at), ('到达现场', task.arrived_at),
-            ('开始实施', task.actual_start), ('现场结束', task.field_ended_at),
-            ('返程结束', task.returned_at)):
-        if item is None:
-            continue
-        if last_value is not None and item < last_value:
-            db.session.rollback()
-            return fail(f'阶段时间顺序不正确：{name}不能早于{last_label}', 400)
-        last_label, last_value = name, item
 
-    recompute_task_effort(task)
-    db.session.commit()
+@vue_api_bp.route('/api/task-schedule/<int:task_id>/work-mode', methods=['PUT'])
+@login_required
+def api_task_work_mode(task_id):
+    from services.task_field_service import change_work_mode
+    from services.base import ServiceError
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('work_mode'), str) or not isinstance(data.get('reason'), str) or type(data.get('expected_version')) is not int:
+        return fail('工作方式、说明和阶段版本必填', 400)
+    try:
+        return ok(change_work_mode(task_id, current_user, data['work_mode'], data['reason'],
+                                  data['expected_version'], request.remote_addr or ''))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
 
-    from blueprints.vue_api_sys import audit_log
-    old_text = old_value.strftime('%Y-%m-%d %H:%M') if old_value else '空'
-    new_text = value.strftime('%Y-%m-%d %H:%M') if value else '空'
-    audit_log('task:phase', 'inspection_task', task.id,
-              f'任务「{task.title}」阶段「{label}」：{old_text} → {new_text}')
-    return ok(task_timing_payload(task))
+
+@vue_api_bp.route('/api/dashboard/field-tasks', methods=['GET'])
+@login_required
+@require_permission('task:phase:record')
+def api_field_tasks():
+    from services.task_field_service import assigned_query, field_payload
+    from models import InspectionTask
+    from sqlalchemy import case, and_
+    page = max(1, request.args.get('page', 1, type=int))
+    from services.execution_service import personal_completion_filters
+    has_personal, personal_unfinished = personal_completion_filters('task', current_user.id)
+    query = assigned_query(current_user).filter(
+        InspectionTask.status.notin_([_const.TASK_CANCELLED, _const.TASK_CONTRACT_REVIEW]),
+        or_(InspectionTask.status != _const.TASK_DONE,
+            personal_unfinished,
+            and_(~has_personal, InspectionTask.work_mode == _const.TASK_WORK_ONSITE, InspectionTask.returned_at.is_(None))))
+    total = query.count()
+    tasks = query.options(joinedload(InspectionTask.customer_rel), joinedload(InspectionTask.assignee_rel)).order_by(
+        case((_const.TASK_RUNNING == InspectionTask.status, 0),
+             (_const.TASK_RETURNED == InspectionTask.status, 1),
+             (_const.TASK_REVIEWING == InspectionTask.status, 2),
+             (_const.TASK_SCHEDULED == InspectionTask.status, 3), else_=4),
+        InspectionTask.actual_start.desc().nullslast(), InspectionTask.id.desc()).offset((page-1)*12).limit(12).all()
+    from services.execution_service import personal_segments_for, segment_payload, workbench_ticket_query, ticket_member, personal_effort, ticket_pauses_for
+    from utils.permission import has_permission
+    segments = personal_segments_for('task', [t.id for t in tasks], current_user.id)
+    items = [dict(field_payload(t, current_user), execution=segment_payload(segments.get(t.id), kind='task', entity=t)) for t in tasks]
+    ticket_items, ticket_total = [], 0
+    if has_permission('ticket:edit', current_user):
+        ticket_query = workbench_ticket_query(current_user)
+        ticket_total = ticket_query.count()
+        from models import Ticket, User
+        tickets = ticket_query.options(joinedload(Ticket.customer_rel)).order_by(Ticket.id.desc()).offset((page - 1) * 12).limit(12).all()
+        ticket_segments = personal_segments_for('ticket', [t.id for t in tickets], current_user.id)
+        pauses = ticket_pauses_for([t.id for t in tickets])
+        names = {t.assigned_to for t in tickets}
+        candidates = User.query.filter(or_(User.username.in_(names), User.realname.in_(names))).all()
+        for ticket in tickets:
+            execution = segment_payload(ticket_segments.get(ticket.id), kind='ticket', entity=ticket, exclusions=pauses.get(ticket.id, []))
+            if not ticket_member(ticket, current_user, candidates):
+                execution['next_action'] = None
+                execution['can_new_visit'] = False
+                execution['unavailable_reason'] = '指派姓名存在歧义，请联系调度人员重新指派明确的账号'
+            ticket_items.append(dict(id=ticket.id, title=ticket.title, status=ticket.status,
+                customer_name=ticket.customer_rel.name if ticket.customer_rel else ticket.customer_name_text,
+                execution=execution))
+    return ok({'items': items, 'total': total, 'page': page, 'ticket_items': ticket_items, 'ticket_total': ticket_total,
+               'personal_effort': personal_effort(current_user)})
+
+
+@vue_api_bp.route('/api/task-schedule/<int:entity_id>/execution', methods=['GET', 'POST'], defaults={'kind': 'task'})
+@vue_api_bp.route('/api/tickets/<int:entity_id>/execution', methods=['GET', 'POST'], defaults={'kind': 'ticket'})
+@login_required
+@require_permission('task:phase:record')
+def api_personal_execution(entity_id, kind):
+    from services.execution_service import record_personal_phase, personal_history
+    from services.base import ServiceError
+    try:
+        if request.method == 'GET':
+            return ok(personal_history(kind, entity_id, current_user))
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return fail('打卡参数无效', 400)
+        return ok(record_personal_phase(kind, entity_id, current_user, data, request.remote_addr or ''))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
 
 
 @vue_api_bp.route('/api/task-schedule/<int:task_id>/contract-review', methods=['POST'])
@@ -2185,7 +2308,10 @@ def api_task_schedule_contract_review(task_id):
 @require_permission('task:schedule')
 def api_task_schedule_delete(task_id):
     from models import InspectionTask as _IT
-    t = _IT.query.get_or_404(task_id)
+    t = _IT.query.filter_by(id=task_id).with_for_update().first_or_404()
+    from services.execution_service import has_execution_history
+    if has_execution_history('task', [task_id]):
+        return fail('任务已有个人实施记录，请保留记录并使用取消操作', 409)
     if t.records:
         return fail('该任务已有巡检记录，请先删除关联记录再删除任务', 400)
     db.session.delete(t)
@@ -2205,7 +2331,7 @@ def api_task_schedule_batch():
     value = data.get('value')
     if not ids:
         return fail('请先选择任务')
-    tasks = _IT.query.filter(_IT.id.in_(ids)).all()
+    tasks = _IT.query.filter(_IT.id.in_(ids)).order_by(_IT.id).with_for_update().all()
     status_changes = []
     if action == 'status':
         from services.task_schedule_service import apply_task_status
@@ -2228,6 +2354,9 @@ def api_task_schedule_batch():
             t.dispatched_by = t.dispatched_by or current_user.id
             t.dispatched_at = t.dispatched_at or local_now()
     elif action == 'delete':
+        from services.execution_service import has_execution_history
+        if has_execution_history('task', [t.id for t in tasks]):
+            return fail('所选任务包含个人实施记录，不能删除', 409)
         for t in tasks:
             if t.records:
                 db.session.rollback()

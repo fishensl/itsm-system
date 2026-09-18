@@ -27,7 +27,8 @@ from cryptography.fernet import Fernet
 
 from app import create_app
 from models import (db, Device, DeviceCredential, PasswordHistory, AIConfig,
-                    ExportFile, DeviceExportRequest, User, NotifyChannelConfig, CustomerNotifyBinding, NotificationEvent)
+                    ExportFile, DeviceExportRequest, User, NotifyChannelConfig, CustomerNotifyBinding, NotificationEvent,
+                    TaskMaterialDraft)
 from utils.json_fields import dumps_json, parse_json
 
 KEY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.secret.key')
@@ -44,6 +45,7 @@ _TARGETS = [
     (DeviceExportRequest, 'file_password_encrypted'),
     (User, 'mfa_secret_encrypted'),
     (User, 'mfa_op_secret_encrypted'),
+    (TaskMaterialDraft, 'payload_encrypted'),
 ]
 
 _JSON_SECRET_KEYS = {'encrypted', 'webhook_url_encrypted', 'secret_encrypted', 'app_secret_encrypted', 'token_encrypted',

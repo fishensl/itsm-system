@@ -13,8 +13,9 @@ TEXT_EXTENSIONS = {'.txt', '.cfg', '.conf', '.log', '.text', '.ini', '.json', '.
 IMAGE_FORMATS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.gif': 'GIF',
                  '.bmp': 'BMP', '.webp': 'WEBP'}
 OFFICE_PARTS = {'.docx': 'word/document.xml', '.xlsx': 'xl/workbook.xml', '.vsdx': 'visio/document.xml'}
-ARCHIVE_EXTENSIONS = TEXT_EXTENSIONS | set(IMAGE_FORMATS) | set(OFFICE_PARTS) | {'.pdf', '.xml', '.drawio'}
+ARCHIVE_EXTENSIONS = TEXT_EXTENSIONS | set(IMAGE_FORMATS) | set(OFFICE_PARTS) | {'.pdf', '.xml', '.drawio', '.zip'}
 MAX_ARCHIVE_ENTRIES = 2000
+MAX_ARCHIVE_DEPTH = 4
 MAX_MEMBER_BYTES = 128 * 1024 * 1024
 MAX_XML_BYTES = 16 * 1024 * 1024
 
@@ -29,12 +30,14 @@ def _xml(data):
     return ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
 
 
-def _archive(stream, ext, budget):
+def _archive(stream, ext, budget, state, depth):
+    if depth >= MAX_ARCHIVE_DEPTH:
+        raise UnsafeUpload('压缩包嵌套超过 4 层（含最外层及 Office 容器）')
     with zipfile.ZipFile(stream) as archive:
         entries = archive.infolist()
-        if not entries or len(entries) > MAX_ARCHIVE_ENTRIES:
-            raise UnsafeUpload('压缩包为空或文件数量超限')
-        total = 0
+        state['entries'] += len(entries)
+        if not entries or state['entries'] > MAX_ARCHIVE_ENTRIES:
+            raise UnsafeUpload('压缩包为空或累计文件数量超限')
         seen = set()
         for entry in entries:
             name = entry.filename.replace('\\', '/')
@@ -45,8 +48,8 @@ def _archive(stream, ext, budget):
             seen.add(name.casefold())
             if stat.S_ISLNK(entry.external_attr >> 16) or entry.flag_bits & 1:
                 raise UnsafeUpload('不支持符号链接或加密压缩包')
-            total += entry.file_size
-            if (total > budget or entry.file_size > MAX_MEMBER_BYTES or
+            state['bytes'] += entry.file_size
+            if (state['bytes'] > budget or entry.file_size > MAX_MEMBER_BYTES or
                     (entry.file_size > 1024 * 1024 and
                      entry.file_size > max(1, entry.compress_size) * 200)):
                 raise UnsafeUpload('压缩包展开大小或压缩比超限')
@@ -63,7 +66,7 @@ def _archive(stream, ext, budget):
                         '/externallinks/' in name or member_ext in {'.exe', '.dll', '.js', '.vbs'}):
                     raise UnsafeUpload('Office 文件包含宏、嵌入对象或外部数据链接')
             elif member_ext not in ARCHIVE_EXTENSIONS:
-                raise UnsafeUpload('压缩包包含不允许的文件类型或嵌套压缩包')
+                raise UnsafeUpload('压缩包包含不允许的文件类型')
             # read() validates CRC; the central-directory budget bounds memory use.
             data = archive.read(entry)
             if ext in OFFICE_PARTS:
@@ -86,12 +89,15 @@ def _archive(stream, ext, budget):
                         if (ext == '.xlsx' and node.tag.rsplit('}', 1)[-1] == 'f'):
                             raise UnsafeUpload('资产/导入表不允许公式，请粘贴为值后上传')
                 elif member_ext in IMAGE_FORMATS:
-                    inspect_content(io.BytesIO(data), member_ext, budget)
+                    inspect_content(io.BytesIO(data), member_ext, budget,
+                                    _archive_state=state, _archive_depth=depth + 1)
             else:
-                inspect_content(io.BytesIO(data), member_ext, budget)
+                inspect_content(io.BytesIO(data), member_ext, budget,
+                                _archive_state=state, _archive_depth=depth + 1)
 
 
-def inspect_content(stream, ext, budget=128 * 1024 * 1024):
+def inspect_content(stream, ext, budget=128 * 1024 * 1024, *,
+                    _archive_state=None, _archive_depth=0):
     """Validate a seekable stream, leaving it at the beginning even after failure."""
     try:
         stream.seek(0)
@@ -102,7 +108,8 @@ def inspect_content(stream, ext, budget=128 * 1024 * 1024):
         if ext in {'.doc', '.xls', '.vsd'}:
             raise UnsafeUpload('旧版二进制 Office 文件无法安全检查，请转换为 docx/xlsx/vsdx 或 PDF')
         if ext in OFFICE_PARTS or ext == '.zip':
-            _archive(stream, ext, budget)
+            state = _archive_state if _archive_state is not None else {'bytes': 0, 'entries': 0}
+            _archive(stream, ext, budget, state, _archive_depth)
         elif ext in IMAGE_FORMATS:
             from PIL import Image
             with warnings.catch_warnings():

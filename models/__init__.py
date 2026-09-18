@@ -14,7 +14,7 @@ from models.device import (  # noqa: F401
     DevicePowerConfig, DeviceImportBatch)
 from models.inspection import (  # noqa: F401
     task_device_template_link, InspectionDeviceTemplate, InspectionTaskTemplate,
-    InspectionTemplate, Inspector, InspectionTask, Inspection)
+    InspectionTemplate, Inspector, InspectionTask, Inspection, TaskMaterialDraft, TaskPhaseEvent)
 from models.ticket import (  # noqa: F401
     FaultType, Ticket, TicketLog, Fault, TicketSuspend, TicketProgress,
     TicketTimingEvent, TicketTimingSnapshot, CustomerContractReview)
@@ -30,3 +30,5 @@ from models.setting import SystemSetting  # noqa: F401
 from models.notify import NotifyChannelConfig, NotifyRule, CustomerNotifyBinding, CustomerNotifyDelivery  # noqa: F401
 from models.notify import NotificationEvent, NotificationDelivery, NotificationAttempt, NotificationPreference, NotificationWorkerState  # noqa: F401
 from models.security import CredentialDownloadTicket, CredentialEnvelopeChallenge  # noqa: F401
+from models.command_profile import DeviceCommandProfile  # noqa: F401
+from models.execution import ExecutionSegment, ExecutionPhaseEvent  # noqa: F401

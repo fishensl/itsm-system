@@ -1,5 +1,6 @@
 """Field schemas for the first unified business entities."""
 from domain_metadata.base import EntitySchema, FieldSpec
+from utils.constants import TASK_WORK_MODES
 
 
 def F(key, label, **kwargs):
@@ -138,6 +139,8 @@ TICKET_FIELDS = (
     F('response_duration', '响应时长', width=110, group='timing'),
     F('handling_duration', '处置时效', width=120, group='timing'),
     F('handling_person_days', '实际人天', data_type='number', width=100, group='timing'),
+    F('effort_rule', '人天规则', width=160, group='timing'),
+    F('timing_quality', '记录完整性', width=110, group='timing'),
     F('closure_duration', '闭环时长', width=110, group='timing'),
     F('timing_source', '计时来源', width=100, group='timing'),
 )
@@ -152,6 +155,7 @@ TICKET_FORM = ('title', 'priority', 'severity_level', 'customer_name', 'reporter
 TICKET_EXPORT_DEFAULT = ('number', 'title', 'priority', 'status', 'customer_name', 'reporter',
                          'assigned_to', 'created_by', 'reported_at', 'handling_started_at',
                          'handling_finished_at', 'handling_duration', 'handling_person_days',
+                         'effort_rule', 'timing_quality',
                          'created_at', 'completed_at')
 TICKET_EXPORT_AVAILABLE = tuple(dict.fromkeys(TICKET_EXPORT_DEFAULT + TICKET_LIST + TICKET_DETAIL))
 
@@ -172,6 +176,8 @@ FAULT_FIELDS = (
     F('handling_started_at', '处置开始', data_type='datetime', width=130, group='timing'),
     F('handling_duration', '处置时效', width=120, group='timing'),
     F('handling_person_days', '实际人天', data_type='number', width=100, group='timing'),
+    F('effort_rule', '人天规则', width=160, group='timing'),
+    F('timing_quality', '记录完整性', width=110, group='timing'),
     F('timing_source', '计时来源', width=100, group='timing'),
     F('ticket_number', '关联工单号', width=130),
     F('created_at', '创建时间', data_type='datetime', width=130),
@@ -185,7 +191,7 @@ FAULT_FORM = ('title', 'customer_name', 'handler', 'fault_time', 'fault_type',
               'impact_range', 'handling_started_at', 'recovery_time')
 FAULT_EXPORT_DEFAULT = ('title', 'customer_name', 'handler', 'fault_time', 'fault_type',
                         'result', 'handling_started_at', 'handling_duration',
-                        'handling_person_days', 'recovery_time', 'created_at')
+                        'handling_person_days', 'effort_rule', 'timing_quality', 'recovery_time', 'created_at')
 FAULT_EXPORT_AVAILABLE = tuple(dict.fromkeys(FAULT_EXPORT_DEFAULT + FAULT_DETAIL))
 
 
@@ -281,6 +287,7 @@ CUSTOMER_FIELDS = (
     F('onsite_office', '驻场办公室', min_width=110),
     F('has_drill', '有无攻防演练', data_type='boolean', width=110),
     F('inspection_frequency', '巡检频率', export_key='frequency', width=100),
+    F('auto_inspection_tasks', '自动巡检', data_type='boolean', width=110),
     F('notify_inherit_parent', '接收上级群通知', data_type='boolean', width=120,
       group='notify', default_visible=False),
     F('source', '来源', min_width=100),
@@ -294,7 +301,7 @@ CUSTOMER_FIELDS = (
     F('created_at', '创建时间', data_type='datetime', width=130, group='audit'),
 )
 CUSTOMER_LIST = ('name', 'parent_name', 'hierarchy_path', 'region_name', 'city', 'level',
-                 'contract_status', 'device_count')
+                 'contract_status', 'auto_inspection_tasks', 'device_count')
 CUSTOMER_DETAIL = tuple(item.key for item in CUSTOMER_FIELDS if item.group != 'notify')
 CUSTOMER_FORM = ('name', 'parent_name', 'contact_person', 'phone', 'email', 'region_name', 'city', 'address',
                  'category_name', 'level', 'office_room', 'map_location', 'has_onsite',
@@ -541,6 +548,10 @@ ROLE_LIST = ('name', 'code', 'description', 'sort_order', 'is_active', 'user_cou
 ROLE_FORM = ('code', 'name', 'description', 'sort_order', 'is_active')
 
 INSPECTION_TASK_FIELDS = (
+    F('participant_user_ids', '参与人', data_type='list', default_visible=False),
+    F('work_mode', '实施方式', value_map=TASK_WORK_MODES, default_visible=False),
+    F('work_mode_reason', '路程不适用说明', default_visible=False),
+    F('phase_version', '阶段版本', data_type='number', default_visible=False, group='audit'),
     F('title', '任务标题', min_width=200, required=True, sortable=True),
     F('status', '状态', width=100, filterable=True),
     F('priority', '优先级', width=80, filterable=True),

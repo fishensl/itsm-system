@@ -4,6 +4,7 @@ import os
 from datetime import date
 from flask import request, jsonify, current_app
 from flask_login import login_required, current_user
+from utils.upload import save_uploaded_file
 from models import (Device, db, DeviceConfigBackup)
 from utils.permission import require_permission
 from blueprints.asset import asset_bp
@@ -32,7 +33,7 @@ def api_config_backup_upload(id):
     name_base, name_ext = os.path.splitext(safe_name)
     safe_name = f'{name_base}_{ts}{name_ext}'
     full_path = os.path.join(upload_dir, safe_name)
-    f.save(full_path)
+    save_uploaded_file(f, full_path)
     try:
         with open(full_path, 'r', encoding='utf-8', errors='replace') as fh:
             content = fh.read()

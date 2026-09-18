@@ -19,6 +19,12 @@ def test_spoofed_ip_cannot_bypass_boundary(admin_client, boundary):
     assert response.status_code == 403
 
 
+def test_external_workbench_route_is_available_with_normal_permissions(admin_client, boundary):
+    response = admin_client.get('/api/dashboard/field-tasks', environ_overrides={'REMOTE_ADDR': '8.8.8.8'})
+    assert response.status_code == 200
+    assert response.json['data']['items'] == []
+
+
 def test_report_requires_mfa_but_templates_do_not(admin_client, app, boundary, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     folder = tmp_path / 'static' / 'uploads' / 'ticket_reports'

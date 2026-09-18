@@ -1,5 +1,6 @@
 ﻿<template>
   <div class="page-container">
+    <template v-if="!materialsOnly">
     <div class="page-header">
       <h2 class="page-title">工单管理</h2>
       <div class="header-actions">
@@ -68,6 +69,7 @@
         />
       </template>
     </DataTable>
+    </template>
 
     <!-- 派单弹窗（选择处理人） -->
     <el-dialog v-model="assignVisible" :title="assignTarget ? `派单：${assignTarget.number}` : '派单'"
@@ -128,7 +130,7 @@
     </el-dialog>
 
     <!-- 提交审核（报告可选 + 诊断/方案 + 提交备注） -->
-    <el-dialog v-model="submitVisible" title="提交审核" width="560px" destroy-on-close>
+    <el-dialog v-model="submitVisible" title="提交审核" width="min(560px, 96vw)" destroy-on-close>
       <el-form label-width="90px">
         <el-form-item label="故障报告（可选）">
           <el-upload ref="submitUploadRef" drag :auto-upload="false" :limit="1"
@@ -513,6 +515,10 @@ async function doAudit() {
 }
 
 // 提交审核（故障报告可选 + 诊断/方案 + 提交备注）
+const props = withDefaults(defineProps<{ materialsOnly?: boolean }>(), { materialsOnly: false })
+const emit = defineEmits<{ (e: 'materials-saved'): void }>()
+defineExpose({ openMaterials })
+async function openMaterials(id: number) { await openSubmit({ id } as Ticket) }
 const submitVisible = ref(false)
 const submitting = ref(false)
 const submitUploadRef = ref()
@@ -559,6 +565,7 @@ async function doSubmit() {
     await ticketActionSubmit(detail.value.id, fd)
     ui.toast('已提交审核（生成提交记录）', 'success')
     submitVisible.value = false
+    emit('materials-saved')
     tableRef.value?.refresh()
   } catch (e) {
     ui.toast((e as Error).message, 'error')
@@ -834,6 +841,7 @@ function reload() {
 }
 
 onMounted(() => {
+  if (props.materialsOnly) return
   fetchTicketDicts().then((d) => (dicts.value = d))
   fetchEntityMeta('ticket')
     .then((metadata) => { listFieldMeta.value = metadata?.profiles.list || [] })

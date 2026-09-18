@@ -952,8 +952,13 @@ def test_phase_clear_removes_recorded_value(admin_client, app):
 
 def test_phase_defaults_to_now_when_time_omitted(admin_client, app, monkeypatch):
     fixed = datetime(2026, 9, 10, 8, 0)
-    monkeypatch.setattr('blueprints.task_schedule.local_now', lambda: fixed)
+    monkeypatch.setattr('services.task_field_service.local_now', lambda: fixed)
     task_id = _phase_task(app)
+    with app.app_context():
+        task = db.session.get(InspectionTask, task_id)
+        task.status = '已安排'
+        task.actual_start = None
+        db.session.commit()
     response = _punch(admin_client, task_id, phase='depart')
     assert response.status_code == 200
     assert response.get_json()['data']['departed_at'] == '2026-09-10 08:00'

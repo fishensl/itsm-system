@@ -1,5 +1,6 @@
 ﻿<template>
   <div class="page-container">
+    <template v-if="!materialsOnly">
     <div class="page-header">
       <h2 class="page-title">任务安排</h2>
       <div class="header-actions">
@@ -134,6 +135,9 @@
                   class="ie-select">
                   <el-option v-for="e in data?.engineers || []" :key="e.id" :label="e.name" :value="e.id" />
                 </el-select>
+                <el-select v-model="inlineForm.participant_user_ids" multiple clearable filterable collapse-tags placeholder="参与人" aria-label="任务参与人" class="ie-select">
+                  <el-option v-for="member in data?.engineers || []" :key="member.id" :label="member.name" :value="member.id" />
+                </el-select>
                 <el-select v-model="inlineForm.status" size="small" class="ie-select"
                   :disabled="t.status === TASK_STATUS.REVIEWING || t.status === TASK_STATUS.RETURNED || t.status === TASK_STATUS.CONTRACT_REVIEW"
                   :placeholder="t.status === TASK_STATUS.CONTRACT_REVIEW ? '合同审批中' : t.status === TASK_STATUS.REVIEWING ? '待审核中' : '状态'">
@@ -256,6 +260,9 @@
                   class="ie-select">
                   <el-option v-for="eng in data?.engineers || []" :key="eng.id" :label="eng.name" :value="eng.id" />
                 </el-select>
+                <el-select v-model="inlineForm.participant_user_ids" multiple clearable filterable collapse-tags placeholder="参与人" aria-label="任务参与人" class="ie-select">
+                  <el-option v-for="member in data?.engineers || []" :key="member.id" :label="member.name" :value="member.id" />
+                </el-select>
                 <el-select v-model="inlineForm.status" size="small" class="ie-select"
                   :disabled="t.status === TASK_STATUS.REVIEWING || t.status === TASK_STATUS.RETURNED || t.status === TASK_STATUS.CONTRACT_REVIEW"
                   :placeholder="t.status === TASK_STATUS.CONTRACT_REVIEW ? '合同审批中' : t.status === TASK_STATUS.REVIEWING ? '待审核中' : '状态'">
@@ -348,6 +355,7 @@
       </div>
     </div>
 
+    </template>
     <!-- 快速新建 -->
     <el-dialog v-model="createVisible" title="快速新建任务" width="520px" destroy-on-close>
       <el-form ref="createFormRef" :model="createForm" label-width="90px">
@@ -455,12 +463,26 @@
       </template>
     </AdaptivePreviewDialog>
 
+    <el-dialog v-model="materialsHistoryVisible" :title="`${detail?.title || ''} · 材料与审核记录`" width="min(800px, 96vw)" destroy-on-close>
+      <VersionTimeline :versions="versions" entity-type="inspection" @deleted="loadRecord()" />
+    </el-dialog>
     <!-- 上传提交资料（全套：报告 + 配置备份 + 拓扑图 + 资产清单） -->
     <el-dialog v-model="uploadVisible"
-      :title="isSupplementing ? '补传巡检资料' : '上传巡检资料并提交审核'"
-      width="680px" destroy-on-close>
-      <el-form label-width="100px">
-        <el-form-item v-if="!isSupplementing" label="审核人" required>
+      :before-close="confirmCloseUpload"
+      :title="contributorMode ? '贡献任务资料' : isSupplementing ? '补传巡检资料' : '上传巡检资料并提交审核'"
+      :close-on-click-modal="!uploading" :close-on-press-escape="!uploading" :show-close="!uploading"
+      width="min(680px, 96vw)" destroy-on-close>
+      <el-alert v-if="contributorMode" title="资料保存到你的贡献草稿，由负责人采用后统一提交审核。" type="info" :closable="false" />
+      <el-alert v-else-if="draftInfo?.version" title="已恢复服务端草稿；新文件替换同类单文件，文本配置追加保存。提交审核后生成正式提交版本。" type="success" :closable="false" />
+      <details v-if="!contributorMode && contributions.length" class="contribution-list">
+        <summary>参与人贡献资料（采用到当前草稿）</summary>
+        <ul class="draft-files"><template v-for="source in contributions" :key="source.user_id">
+          <li v-for="file in source.files" :key="file.id"><span>{{ source.author }} · {{ file.category }}：{{ file.name }}</span><el-button :disabled="uploading || uploadMetaLoading" @click="adoptFile(source, file.id)">采用</el-button></li>
+        </template></ul>
+      </details>
+      <ul v-if="draftInfo?.files.length" class="draft-files"><li v-for="file in draftInfo.files" :key="file.id"><span>{{ file.category }}：{{ file.name }}</span><el-button text type="danger" :disabled="uploading || uploadMetaLoading" @click="removeSavedFile(file.id)">移除</el-button></li></ul>
+      <el-form label-width="100px" class="materials-form" :disabled="uploading || uploadMetaLoading">
+        <el-form-item v-if="!isSupplementing && !contributorMode" label="审核人" required>
           <el-select v-model="reviewerId" filterable placeholder="请选择本次审核人" style="width: 100%">
             <el-option v-for="reviewer in reviewers" :key="reviewer.id" :value="reviewer.id"
               :label="reviewerOptionLabel(reviewer)" />
@@ -575,8 +597,9 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="uploadVisible = false">取消</el-button>
-        <el-button type="primary" :loading="uploading" @click="doUpload">
+        <el-button :disabled="uploading || uploadMetaLoading" @click="confirmCloseUpload()">取消</el-button>
+        <el-button v-if="!isSupplementing" :disabled="uploading || uploadMetaLoading" @click="doUpload(true)">{{ contributorMode ? '保存贡献资料' : '保存草稿' }}</el-button>
+        <el-button v-if="!contributorMode" type="primary" :loading="uploading" :disabled="uploadMetaLoading" @click="doUpload(false)">
           {{ isSupplementing ? '确认补传' : '上传并提交审核' }}
         </el-button>
       </template>
@@ -588,8 +611,8 @@
 import MobileFilterPanel from '@/components/MobileFilterPanel.vue'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import type { UploadFile } from 'element-plus/es/components/upload'
-import { ref, reactive, computed, nextTick, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { Plus, Search, Download, Upload, UploadFilled, Delete } from '@element-plus/icons-vue'
 import {
   fetchTaskSchedule, createTaskSchedule, updateTaskSchedule, deleteTaskSchedule,
@@ -613,9 +636,37 @@ import {
 } from '@/utils/workCalendar'
 import { orderEngineersForSelf } from './engineerOrder'
 import TaskTimeline from './TaskTimeline.vue'
+import VersionTimeline from '@/components/VersionTimeline.vue'
+import { fetchTaskMaterialDraft, removeTaskDraftFile, fetchTaskContributions, adoptTaskContribution, type TaskContribution, type TaskMaterialDraftInfo } from '@/api/inspections'
 
 const user = useUserStore()
 const ui = useUiStore()
+const props = withDefaults(defineProps<{ materialsOnly?: boolean }>(), { materialsOnly: false })
+const emit = defineEmits<{ (e: 'materials-saved'): void }>()
+defineExpose({ openMaterials })
+const materialsHistoryVisible = ref(false)
+const draftInfo = ref<TaskMaterialDraftInfo | null>(null), uploadMetaLoading = ref(false)
+const contributions = ref<TaskContribution[]>([])
+const contributorMode = computed(() => !!detail.value && detail.value.assignee_id !== user.user?.id && user.user?.role !== 'admin')
+async function adoptFile(source: TaskContribution, fileId: string) {
+  if (!detail.value || uploading.value || uploadMetaLoading.value) return
+  uploadMetaLoading.value = true
+  try {
+    draftInfo.value = await adoptTaskContribution(detail.value.id, source, fileId, draftInfo.value?.version ?? 0)
+    ui.toast('已采用到当前草稿', 'success')
+  } catch (e) { ui.toast((e as Error).message, 'error') }
+  finally { uploadMetaLoading.value = false }
+}
+const uploadBaseline = ref('')
+async function openMaterials(task: Omit<TaskScheduleItem, 'overdue'>, history = false) {
+  detail.value = { ...task, overdue: false }
+  try {
+    await loadRecord(true)
+    if (history) materialsHistoryVisible.value = true
+    else openUpload()
+  }
+  catch (e) { ui.toast((e as Error).message || '读取任务材料失败，请重试', 'error') }
+}
 const route = useRoute()
 const router = useRouter()
 const data = ref<TaskScheduleData | null>(null)
@@ -652,7 +703,8 @@ const expandedId = ref<number | null>(null)
 const inlineForm = reactive<{
   status: string
   assignee_id: number | null
-}>({ status: '', assignee_id: null })
+  participant_user_ids: number[]
+}>({ status: '', assignee_id: null, participant_user_ids: [] })
 const inlineContractRange = ref<string[]>([])
 const inlineContractChanged = ref(false)
 const inlineScheduleRange = ref<string[]>([])
@@ -793,7 +845,7 @@ function reviewerOptionLabel(reviewer: ReviewerOption) {
 }
 
 // 待审核/已通过记录是在最近版本上补资料；已退回仍需重新提交新版本走审核。
-const isSupplementing = computed(() => !!record.value && [
+const isSupplementing = computed(() => !contributorMode.value && !!record.value && [
   REVIEW_STATUS.PENDING, REVIEW_STATUS.APPROVED,
 ].includes(record.value.review_status as typeof REVIEW_STATUS.PENDING | typeof REVIEW_STATUS.APPROVED))
 
@@ -902,6 +954,7 @@ async function openRouteSupplement(dataValue: TaskScheduleData) {
 }
 
 async function reload() {
+  if (props.materialsOnly) return
   const params: Record<string, unknown> = { ...query }
   if (onlyOverdue.value) params.overdue = '1'
   if (!routeActionHandled && route.query.action === 'supplement') {
@@ -1004,6 +1057,7 @@ async function openInline(t: TaskScheduleItem) {
   detail.value = t
   inlineForm.status = t.status
   inlineForm.assignee_id = t.assignee_id
+  inlineForm.participant_user_ids = [...(t.participant_user_ids || [])]
   const today = todayString()
   const contractStart = t.planned_start || t.planned_end || today
   const contractEnd = t.planned_end || t.planned_start || today
@@ -1060,6 +1114,7 @@ async function saveInline() {
   }
   const patch: Record<string, unknown> = {}
   if (inlineForm.status !== detail.value.status) patch.status = inlineForm.status
+  if (JSON.stringify(inlineForm.participant_user_ids) !== JSON.stringify(detail.value.participant_user_ids || [])) patch.participant_user_ids = inlineForm.participant_user_ids
   if (inlineForm.assignee_id !== detail.value.assignee_id) patch.assignee_id = inlineForm.assignee_id
   if (inlineContractChanged.value && plannedStart !== detail.value.planned_start) {
     patch.planned_start = plannedStart
@@ -1154,7 +1209,7 @@ async function reviewContract(task: TaskScheduleItem, approved: boolean) {
   }
 }
 
-async function loadRecord() {
+async function loadRecord(strict = false) {
   record.value = null
   versions.value = []
   if (!detail.value) return
@@ -1172,13 +1227,30 @@ async function loadRecord() {
       record.value = full
       versions.value = vers
     }
-  } catch { /* toast */ }
+  } catch (e) { if (strict) throw e }
   finally {
     if (detail.value?.id === taskId) recordLoading.value = false
   }
 }
 
+async function removeSavedFile(fileId: string) {
+  if (!detail.value || !draftInfo.value || uploading.value || uploadMetaLoading.value) return
+  const taskId = detail.value.id, version = draftInfo.value.version
+  try { await ElMessageBox.confirm('仅从当前草稿移除，已提交资料不受影响。', '移除已保存文件', { type: 'warning' }) }
+  catch { return }
+  if (detail.value?.id !== taskId || draftInfo.value?.version !== version || uploading.value || uploadMetaLoading.value) return
+  uploadMetaLoading.value = true
+  try {
+    draftInfo.value = await removeTaskDraftFile(taskId, fileId, version)
+    ui.toast('已从草稿移除', 'success')
+  } catch (e) { ui.toast((e as Error).message, 'error') }
+  finally { uploadMetaLoading.value = false }
+}
+
 function openUpload() {
+  contributions.value = []
+  draftInfo.value = null
+  uploadMetaLoading.value = true
   uploadFile.value = null
   uploadConclusion.value = ''
   uploadRemark.value = ''
@@ -1192,16 +1264,34 @@ function openUpload() {
   Object.assign(skipReasons, { report: '', config_zip: '', config_text: '', topology: '', asset_list: '' })
   uploadVisible.value = true
   if (detail.value) {
+    const taskId = detail.value.id
     fetchRequiredAssets(detail.value.id)
-      .then((data) => {
+      .then(async (data) => {
+        if (detail.value?.id !== taskId) return
         requiredAssets.value = data.required_assets as unknown as Record<string, boolean>
         devices.value = data.devices
         reviewers.value = data.reviewers || []
         reviewerId.value = data.default_reviewer_id ?? data.reviewers?.[0]?.id ?? null
         uploadLimits.request_mb = data.upload_limits?.request_mb ?? null
         uploadLimits.config_zip_mb = data.upload_limits?.config_zip_mb ?? null
+        if (!isSupplementing.value) {
+          const draft = await fetchTaskMaterialDraft(taskId)
+          if (detail.value?.id !== taskId) return
+          draftInfo.value = draft
+          if (!contributorMode.value) contributions.value = await fetchTaskContributions(taskId)
+          if (draft.version) {
+            uploadConclusion.value = draft.conclusion
+            uploadRemark.value = draft.remark
+            if (draft.reviewer_id) reviewerId.value = Number(draft.reviewer_id)
+            for (const [key, value] of Object.entries(draft.skip_reasons)) {
+              const name = key.replace('_skip_reason', '') as keyof typeof skipReasons
+              if (name in skipReasons) skipReasons[name] = value
+            }
+          }
+        }
       })
       .catch(() => { /* toast */ })
+      .finally(() => { if (detail.value?.id === taskId) { uploadBaseline.value = uploadSnapshot(); uploadMetaLoading.value = false } })
   }
 }
 
@@ -1224,13 +1314,34 @@ function previewLatestReport() {
   reportPreviewVisible.value = true
 }
 
-async function doUpload() {
+function uploadSnapshot() { return JSON.stringify({ conclusion: uploadConclusion.value, remark: uploadRemark.value, reviewer: reviewerId.value, skip: skipReasons }) }
+const hasPendingUpload = computed(() => uploadVisible.value && !uploadMetaLoading.value && Boolean(
+  uploadFile.value || configZipFile.value || topologyFile.value || assetListFile.value ||
+  configTextRows.value.some(r => r.file || r.content.trim()) || uploadSnapshot() !== uploadBaseline.value))
+async function confirmLeaveUpload() {
+  if (uploading.value || (uploadVisible.value && uploadMetaLoading.value)) return false
+  if (!hasPendingUpload.value) return true
+  try {
+    await ElMessageBox.confirm('资料尚未保存。可继续编辑并保存草稿，或放弃本次未保存内容。', '未保存资料', { confirmButtonText: '放弃并关闭', cancelButtonText: '继续编辑', type: 'warning' })
+    return true
+  } catch { return false }
+}
+async function confirmCloseUpload(done?: () => void) {
+  if (await confirmLeaveUpload()) { if (done) done(); else uploadVisible.value = false }
+}
+function warnUploadLeave(event: BeforeUnloadEvent) { if (uploading.value || (uploadVisible.value && uploadMetaLoading.value) || hasPendingUpload.value) { event.preventDefault(); event.returnValue = '' } }
+window.addEventListener('beforeunload', warnUploadLeave)
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUploadLeave))
+onBeforeRouteLeave(confirmLeaveUpload)
+
+async function doUpload(saveAsDraft = false) {
   if (!detail.value) return
-  if (!isSupplementing.value && !reviewerId.value) {
+  if (contributorMode.value) saveAsDraft = true
+  if (!saveAsDraft && !isSupplementing.value && !reviewerId.value) {
     ui.toast('请选择本次巡检审核人', 'warning')
     return
   }
-  if (!isSupplementing.value && !uploadFile.value && !skipReasons.report.trim()) {
+  if (!saveAsDraft && !isSupplementing.value && !uploadFile.value && !draftInfo.value?.has_report && !skipReasons.report.trim()) {
     ui.toast('请选择巡检报告文件，或填写无法上传的原因', 'warning')
     return
   }
@@ -1273,7 +1384,9 @@ async function doUpload() {
   uploadProgress.value = 0
   try {
     const fd = new FormData()
-    fd.append('mode', isSupplementing.value ? 'supplement' : 'submit')
+    fd.append('mode', saveAsDraft ? 'draft' : isSupplementing.value ? 'supplement' : 'submit')
+    fd.append('draft_version', String(draftInfo.value?.version ?? 0))
+    if (draftInfo.value?.version) fd.append('use_draft', '1')
     if (!isSupplementing.value && reviewerId.value) {
       fd.append('reviewer_id', String(reviewerId.value))
     }
@@ -1315,6 +1428,13 @@ async function doUpload() {
       (percentage) => { uploadProgress.value = percentage },
     )
     uploadProgress.value = 100
+    if (r.draft_saved) {
+      draftInfo.value = r.draft || null
+      uploadVisible.value = false
+      ui.toast('草稿已保存，任务状态和实施计时未改变', 'success')
+      emit('materials-saved')
+      return
+    }
     let msg = r.supplemented
       ? `已补传到版本 ${r.version_no}，任务状态保持：${r.task_status}`
       : `已上传（版本 ${r.version_no}）并提交审核，任务状态：${r.task_status}`
@@ -1326,6 +1446,7 @@ async function doUpload() {
     }
     ui.toast(msg, 'success')
     uploadVisible.value = false
+    emit('materials-saved')
     await loadRecord()
     reload()
   } catch (e) {
@@ -1664,4 +1785,13 @@ onMounted(() => {
   .board-cols { scroll-snap-type: x proximity; }
   .board-col { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
 }
+@media (max-width: 600px) {
+  .materials-form :deep(.el-form-item) { display: block; }
+  .materials-form :deep(.el-form-item__label) { justify-content: flex-start; width: auto !important; height: auto; margin-bottom: 6px; line-height: 1.5; }
+  .materials-form :deep(.el-form-item__content) { margin-left: 0 !important; min-width: 0; }
+  .materials-form :deep(.el-input), .materials-form :deep(.el-select), .materials-form :deep(.skip-box) { max-width: 100%; }
+  .materials-form :deep(.el-button) { min-height: 44px; }
+}
+.draft-files li { display: flex; align-items: center; gap: 8px; }.draft-files li span { flex: 1; min-width: 0; }.draft-files .el-button { min-height: 44px; }
+.draft-files { overflow-wrap: anywhere; padding-left: 20px; }
 </style>

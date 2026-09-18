@@ -160,6 +160,8 @@ export function updateReviewChecklist(items: ReviewChecklistItem[]) {
 
 /** 从任务上传巡检报告（multipart：report_file + conclusion）→ 自动建记录/版本并提交审核 */
 export interface UploadTaskReportResult {
+  draft_saved?: boolean
+  draft?: TaskMaterialDraftInfo
   inspection_id: number
   version_no: number
   task_status: string
@@ -186,6 +188,39 @@ export function uploadTaskReport(
         onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)))
       }
     },
+  })
+}
+
+export interface TaskMaterialDraftInfo {
+  version: number
+  has_report: boolean
+  files: { id: string; category: string; name: string }[]
+  conclusion: string
+  remark: string
+  reviewer_id: number | string | null
+  skip_reasons: Record<string, string>
+  updated_at: string
+}
+
+export function fetchTaskMaterialDraft(taskId: number) {
+  return request<TaskMaterialDraftInfo>({ url: `/api/inspections/task/${taskId}/material-draft` })
+}
+
+export interface TaskContribution {
+  user_id: number; author: string; version: number; files: TaskMaterialDraftInfo['files']
+}
+export function fetchTaskContributions(taskId: number) {
+  return request<TaskContribution[]>({ url: `/api/inspections/task/${taskId}/material-contributions` })
+}
+export function adoptTaskContribution(taskId: number, source: TaskContribution, fileId: string, expectedVersion: number) {
+  return request<TaskMaterialDraftInfo>({ url: `/api/inspections/task/${taskId}/material-contributions`, method: 'POST',
+    data: { source_user_id: source.user_id, source_version: source.version, file_id: fileId, expected_version: expectedVersion } })
+}
+
+export function removeTaskDraftFile(taskId: number, fileId: string, expectedVersion: number) {
+  return request<TaskMaterialDraftInfo>({
+    url: `/api/inspections/task/${taskId}/material-draft/files/${encodeURIComponent(fileId)}`,
+    method: 'DELETE', data: { expected_version: expectedVersion },
   })
 }
 

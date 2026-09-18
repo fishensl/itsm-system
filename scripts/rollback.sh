@@ -120,6 +120,11 @@ else
     echo "已按 SQLite 文件恢复"
 fi
 
+if [ "${ITSM_DEFER_SERVICE_START:-0}" = 1 ]; then
+    echo "[OK] 数据恢复完成；服务保持停止，必须先配对旧代码/前端和数据库再启动。"
+    exit 0
+fi
+
 echo "启动服务..."
 systemctl start itsm
 systemctl status itsm --no-pager -l

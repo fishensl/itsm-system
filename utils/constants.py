@@ -292,3 +292,8 @@ CUSTOMER_CONTRACT_REMIND_DAYS = 30   # 合同到期前 N 天 → 提前提醒
 
 # ==================== 工单挂起超时提醒（V28） ====================
 SUSPEND_TIMEOUT_DAYS = 2   # 工单挂起超 N 天未恢复 → 提醒工程师/主管/销售
+
+TASK_WORK_ONSITE = 'onsite'
+TASK_WORK_REMOTE = 'remote'
+TASK_WORK_RESIDENT = 'resident'
+TASK_WORK_MODES = {TASK_WORK_ONSITE: '现场出差', TASK_WORK_REMOTE: '远程处置', TASK_WORK_RESIDENT: '驻场实施'}

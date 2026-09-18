@@ -10,7 +10,8 @@ describe('停用设备名称', () => {
   })
   it('机柜图和设备表共用同一名称颜色', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/views/rack/index.vue'), 'utf8')
-    expect(source).toContain('inactiveDeviceColor(row.install.is_in_use)')
+    const diagram = readFileSync(resolve(process.cwd(), 'src/views/rack/RackDiagram.vue'), 'utf8')
+    expect(diagram).toContain('inactiveDeviceColor(device.is_in_use)')
     expect(source).toContain('inactiveDeviceColor(row.is_in_use)')
     expect(source).toContain('#cell-name="{ row }"')
   })

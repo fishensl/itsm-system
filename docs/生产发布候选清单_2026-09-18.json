@@ -1,0 +1,956 @@
+{
+  "status": "candidate_only_not_release_artifact",
+  "date": "2026-09-18",
+  "base_commit": "a3514159df1fa27d28f64293a417c2ad7fba7d1f",
+  "branch": "master",
+  "release_commit": null,
+  "production_commit": "a3514159df1fa27d28f64293a417c2ad7fba7d1f",
+  "production_migration": "e1f2a3b4c5d6",
+  "target_migration": "f1c7a3e54906",
+  "dependency_files_unchanged_from_base": true,
+  "candidate_count": 97,
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "850737b27696b65cc7a9a0e219af9fc72ec9ba825ae1eab4e425de2c7dca2642"
+    },
+    {
+      "path": "blueprints/asset/config_backups.py",
+      "sha256": "a9bdbb0f6c42567ac3c63b7916b8343ac505b521caf743175bbe90512327fd09"
+    },
+    {
+      "path": "blueprints/task_schedule.py",
+      "sha256": "68d4fb889b19b69fc03e4bc9d3f12a6c7bd97cf953e6e3d10bf7bb355eda244c"
+    },
+    {
+      "path": "blueprints/vue_api.py",
+      "sha256": "7fe2a6b9663bcfb8b567f96e103c2b688ee59376f1104f49afcff4e5d109a4ad"
+    },
+    {
+      "path": "blueprints/vue_api_asset.py",
+      "sha256": "b302bbbab0b8c2846c65335f64b0df55b2b62eb53dc7e9c3641e4caf65952296"
+    },
+    {
+      "path": "blueprints/vue_api_ops.py",
+      "sha256": "671026a2d18b3a1c00795571280e26a4292212d5f02e240dfd2b39dd13ec74bd"
+    },
+    {
+      "path": "blueprints/vue_api_sys.py",
+      "sha256": "4c9d33e1a312a6793056f7c2f81fa7b02af07a4753a3c84f760b4491e871aa9b"
+    },
+    {
+      "path": "docs/下一步研发方案_2026-09-18.md",
+      "sha256": "143c7e3892329ab28ea2a70f8c87a1c07b86438b013e287b83a1f2424174d719"
+    },
+    {
+      "path": "docs/后续批次详细实施方案_2026-09-18.md",
+      "sha256": "82087ab8482cb51439f22adb4673f8b42aa77fb8495b3924f8894335b1f235d7"
+    },
+    {
+      "path": "docs/生产部署更新方案_2026-09-18.md",
+      "sha256": "aacfbaaa2b6d2e4427f424267bbb3c6889acd567757410722af2940362a19b34"
+    },
+    {
+      "path": "docs/研发实施进度_2026-09-18.md",
+      "sha256": "0ee18fa84b5367ed30662b8030bc24ea0aba09e3e7ebbaeef4e4ab8596a57199"
+    },
+    {
+      "path": "docs/研发待办_2026-09-18.md",
+      "sha256": "fe4987979501ca2146e016b3735c5e64af23678a2b2162806a9cfc73d5b095b7"
+    },
+    {
+      "path": "domain_metadata/command_profiles.py",
+      "sha256": "cce7201c7b9f0d5d91f5696bd7b302b2e7427605b1d8dd961c271552718df088"
+    },
+    {
+      "path": "domain_metadata/entities.py",
+      "sha256": "4424ba64d30c8ab1ea7907afebffd082b0913a1337ba4116a8b5f62c1c8437b5"
+    },
+    {
+      "path": "domain_metadata/execution.py",
+      "sha256": "96c8309222f02ad88bb3a4c09462f2f20f793f1679466978b9a41b7479bcc8c2"
+    },
+    {
+      "path": "frontend/src/api/commandProfiles.ts",
+      "sha256": "929e0e216cff9b8f7c841773243135010b31400f6adbe01403d0d37249a6ef3b"
+    },
+    {
+      "path": "frontend/src/api/customers.ts",
+      "sha256": "0caacf986ada1adcd7cf6e19320101f0f78ee90b472b0e6f0e57c96f4e0d4633"
+    },
+    {
+      "path": "frontend/src/api/faults.ts",
+      "sha256": "5e3d2352a1a408a39f73013ab440d8ec6989573912924d16067b8013dded7681"
+    },
+    {
+      "path": "frontend/src/api/inspections.spec.ts",
+      "sha256": "305325a526ed79aedb3eb04d1160afc90163d678997fded26b07de6976280cad"
+    },
+    {
+      "path": "frontend/src/api/inspections.ts",
+      "sha256": "2467a43c6adcab93aacd314567cf355dd68cb38829e639839073458c9a1b3e53"
+    },
+    {
+      "path": "frontend/src/api/rack.ts",
+      "sha256": "5b7c531e6f50afff129e3144a23971c6990fdbe350315f1ca239f2049b2d397f"
+    },
+    {
+      "path": "frontend/src/api/taskSchedule.ts",
+      "sha256": "65902e69bde95b219fc741a15624c6eb57025773180b70ee3e0ac594dba47ce9"
+    },
+    {
+      "path": "frontend/src/api/tickets.ts",
+      "sha256": "8562e50bbd76ab15d4fc7d883dbd626fdeeee5fb7f8780046a5dbf4a0d72fc81"
+    },
+    {
+      "path": "frontend/src/components/CommandProfileLibrary.spec.ts",
+      "sha256": "1f4066b4d1f472471a124787e14aea08c59e1eded1fc9c084c5ed9d532314b15"
+    },
+    {
+      "path": "frontend/src/components/CommandProfileLibrary.vue",
+      "sha256": "955bb54a4ba2177d20e85bb00ed7fbe4b5accf9c11d172fb9b91fbdec02679bf"
+    },
+    {
+      "path": "frontend/src/components/ExecutionClock.spec.ts",
+      "sha256": "6a5e3e3aba91ca263af9b1de0ef548167a0ffb2ba8064216488e6351d4bca6a1"
+    },
+    {
+      "path": "frontend/src/components/ExecutionClock.vue",
+      "sha256": "a768399a0c56130229fcea3824b7d729f7e7206289ce1cbe2b6076928d149608"
+    },
+    {
+      "path": "frontend/src/components/FieldWorkbench.vue",
+      "sha256": "fd715f896e75fd0e1e764f183bc291af09a0ddf044b7b221c55ce136f734dc8c"
+    },
+    {
+      "path": "frontend/src/components/SerialCommandSheet.vue",
+      "sha256": "3555bce3acac3ed2141ea9882d8c82a37e230b634904d87d4cc2cda3a022be79"
+    },
+    {
+      "path": "frontend/src/components/VersionTimeline.vue",
+      "sha256": "bae66aae2aa389c6b32d327f4cd3dd792706ee234be303f7b6fb973ac5358aee"
+    },
+    {
+      "path": "frontend/src/components/__tests__/VersionTimeline.spec.ts",
+      "sha256": "8da2b777758c9fd8dcbf3ba3d0f7258d416f75e5cef980d05ba0d6a7dc55ddb1"
+    },
+    {
+      "path": "frontend/src/utils/deviceName.spec.ts",
+      "sha256": "907ca48ff5345cd097185e9868384fc2edf3afdcd83572289cdd8fe2ebc52a6e"
+    },
+    {
+      "path": "frontend/src/utils/serialCapture.spec.ts",
+      "sha256": "1f8f79428e68ff8d84409d8fb996c4e83b44fecbb8edf134ae6b141045d77832"
+    },
+    {
+      "path": "frontend/src/utils/serialCapture.ts",
+      "sha256": "6b871e26e1be3d0f2800ee1bafe11317bd7a9bb7c33b11614beb9b2125b47344"
+    },
+    {
+      "path": "frontend/src/views/customers/index.vue",
+      "sha256": "95e0c3e53c853d1dee0b34f4572417d66e651fc3c21069853cf8684b9692ac37"
+    },
+    {
+      "path": "frontend/src/views/dashboard/index.vue",
+      "sha256": "ee4449a2144cd2550addbf2b33d1e820550bfc25f2bfd72aef96e557a5bb4b7e"
+    },
+    {
+      "path": "frontend/src/views/faults/FaultExpandRow.vue",
+      "sha256": "a4de4072d7baf2cd4c86f97fdf9e0790e37f488c323a327dd7bc5f269078cd81"
+    },
+    {
+      "path": "frontend/src/views/rack/RackDiagram.spec.ts",
+      "sha256": "cfe69336cd3f9b7c75fd038b26a66180e39550ff9542425ebb2f276e115364c4"
+    },
+    {
+      "path": "frontend/src/views/rack/RackDiagram.vue",
+      "sha256": "fdecef233f131f3387eff903f5500274c45cbcfb1be12ab98ae1bb90fd736c95"
+    },
+    {
+      "path": "frontend/src/views/rack/index.vue",
+      "sha256": "6394617c88483ada43c74e6674c1dc2db0f87ec260ea4f1d01a48750b3b38383"
+    },
+    {
+      "path": "frontend/src/views/taskSchedule/TaskTimeline.vue",
+      "sha256": "0fba5b0bb02781d4f37a8a7994425bf95092b49b90f667131a8fbc3e511f9cee"
+    },
+    {
+      "path": "frontend/src/views/taskSchedule/__tests__/taskTimeline.spec.ts",
+      "sha256": "62827d49c1ea9b7178b7306f82e9fcaf9e9ae98c7848eef7fd504090dae7dc54"
+    },
+    {
+      "path": "frontend/src/views/taskSchedule/index.vue",
+      "sha256": "3ba2cd9172a96fd14f9179f3bced1c83917def90d8c57a69d58c916cf3164556"
+    },
+    {
+      "path": "frontend/src/views/tickets/TicketExpandRow.vue",
+      "sha256": "8986cd4c07392b4ea33a6302c4b8a1a31061203630e6543140dadae0756b61a2"
+    },
+    {
+      "path": "frontend/src/views/tickets/index.vue",
+      "sha256": "7131f2339b8f79029de616096171a79c76d8687a70006791d6025f81fe44fd90"
+    },
+    {
+      "path": "frontend/src/views/tools/index.vue",
+      "sha256": "95fb814facaa19380c32eb697fb42e56dcb04102d56e4de1ab1835dcb5bf37ee"
+    },
+    {
+      "path": "migrations/versions/a2d9f1b6c804_task_material_drafts.py",
+      "sha256": "16d0c907c292ed3bba8aefff950eda35be64353443783f70de3b381dd63200ed"
+    },
+    {
+      "path": "migrations/versions/b7e3c9a10562_ticket_effort_rule.py",
+      "sha256": "47ee0264d7104655f3f42870d28b68e7cd4fb2c197e78a44049ad2402a431eb9"
+    },
+    {
+      "path": "migrations/versions/c8f4d0b21673_task_phase_events.py",
+      "sha256": "08c9f9b89f261e29edc4746ae4865ff2aaa4922001c8eef925d8968df6d0e03b"
+    },
+    {
+      "path": "migrations/versions/d9a5e1c32784_command_profiles.py",
+      "sha256": "10f1d1b475c75db25b7b79825689d5af472065bfba0f4e7a78753f8724d77a0d"
+    },
+    {
+      "path": "migrations/versions/e0b6f2d43895_execution_segments.py",
+      "sha256": "e28310959004b78d4cc1c5be554720eb7bf2837458bb7c85604fdc5c85ab909e"
+    },
+    {
+      "path": "migrations/versions/f1c7a3e54906_customer_auto_inspection.py",
+      "sha256": "3ec7b252645caade9c0def4ce8d2c2df974cf1a95ae98bbed164443fcd6c889c"
+    },
+    {
+      "path": "migrations/versions/f4d8a2c6b901_task_work_mode.py",
+      "sha256": "053f06bb46af88027bd9eb2de57dcfb6e2575522eaae6186d46531fc902028fe"
+    },
+    {
+      "path": "models/__init__.py",
+      "sha256": "039813f33c13a52eacd692e677c44ca75628fb8d780cdc882cb1240e79704640"
+    },
+    {
+      "path": "models/command_profile.py",
+      "sha256": "ff73e0808ac965481d3b97bc52cd479b72047f5daaa9dc0a2c88bd0e40e0a98c"
+    },
+    {
+      "path": "models/customer.py",
+      "sha256": "f6f02e8618d4894b677fd08a5a067d83adea9d0b1ed19236dd0a75a973e744ab"
+    },
+    {
+      "path": "models/execution.py",
+      "sha256": "b58194ce61763f0dc0d221071e11c9cd0733098f72246162ab550100f3bad5fc"
+    },
+    {
+      "path": "models/inspection.py",
+      "sha256": "078338ec983196d4ec50c4e2b50c169e49ebafd2dd0ae0f6bc2921945fc12e76"
+    },
+    {
+      "path": "models/ticket.py",
+      "sha256": "3ca546d5cf884b5fed10cc8d588839f9f8d81dd086e2f558b5afac7260fc44c8"
+    },
+    {
+      "path": "scripts/install-notification-worker.sh",
+      "sha256": "61425b8c43f727afb0cb7da550beac170b22f7aba5a177281416d41d84b8d830"
+    },
+    {
+      "path": "scripts/lib-install.sh",
+      "sha256": "557f08f6fc17bee9a2192ff8e532b2183b0362aa015cdffa89cd0b460c2a6ad5"
+    },
+    {
+      "path": "scripts/rollback.sh",
+      "sha256": "1dccd6b8c17716574c53c7d5b55b40e681bb0935188564b9cf503031132b8c7b"
+    },
+    {
+      "path": "scripts/rotate_secret_key.py",
+      "sha256": "57bfb9cf22ab279042a6caff72698b323997d45b3a37210a5e4aa3ff6c5dabb1"
+    },
+    {
+      "path": "scripts/update.sh",
+      "sha256": "f22bfd96055922145fd1542f24f313a591473af209603098a50de64b8067cce7"
+    },
+    {
+      "path": "services/command_profile_service.py",
+      "sha256": "3fbc13c938708cce39f20acf1b0522fbba6c5fdb0776fb0d9607fe1c1710621f"
+    },
+    {
+      "path": "services/customer_service.py",
+      "sha256": "6e121dfcb9989fcfcd73951d00e393a9245ff5acda47f572d91001dd36663457"
+    },
+    {
+      "path": "services/execution_service.py",
+      "sha256": "1c1a586dd048a39b1184e259561cff26a4f8f1dc37957231807e7ceac0e93869"
+    },
+    {
+      "path": "services/inspection_service.py",
+      "sha256": "ea0b8868ecd014ea86ee3c706ee4f5d422bb8712e8afa25a5b3d8811612c9bcd"
+    },
+    {
+      "path": "services/submission_version_service.py",
+      "sha256": "ddcb5024d355f6dff8031238be2ddd035d214cf6a6352fc33f270616af1ccc8d"
+    },
+    {
+      "path": "services/task_field_service.py",
+      "sha256": "87e0eb79da94bbe79a959e5a5886a9c56b7ba49bfa2261c93cce2a4fbbfbbbe7"
+    },
+    {
+      "path": "services/task_material_service.py",
+      "sha256": "c27d1ff0c09dca23c329302efc68e535ddbd908f95bb09d48a2c0fcdb4506240"
+    },
+    {
+      "path": "services/task_schedule_service.py",
+      "sha256": "089e366dcf42514d666d1a7157e2ea42e45419ba881e68eb0f31dd805b71f555"
+    },
+    {
+      "path": "services/ticket_service.py",
+      "sha256": "21e0956fbf8b4e34d9a0380c3a890c60509dce52f56fb4c3e280a6cb92c9914e"
+    },
+    {
+      "path": "services/ticket_timing_service.py",
+      "sha256": "cde784dbfbe1d5f10e8255d6d2b54cde914d9d63c1c265bd82883c9c2287e45b"
+    },
+    {
+      "path": "tests/test_business_time.py",
+      "sha256": "9e2c286c03af0412def3195208565056688f08443c53318b0c5704426a25f3a2"
+    },
+    {
+      "path": "tests/test_command_profiles.py",
+      "sha256": "e751c490b6edc73f5918b96bf4ff97006827b57b2dd6b85747abedfb64b0d0ce"
+    },
+    {
+      "path": "tests/test_customer_auto_inspection.py",
+      "sha256": "c72ab9b2343d892bcf101bb84e31e7d692f05857acb6c027e1108707a56e1bdf"
+    },
+    {
+      "path": "tests/test_execution_service.py",
+      "sha256": "b023703e0ba401de4ea59e9f77792ddae0990f03313861ac6cfb11770189b94a"
+    },
+    {
+      "path": "tests/test_external_file_security.py",
+      "sha256": "25e50b8b0b36d419606f1b0eed6950f0e4e7868b2dc5991f4c8299cdd7292162"
+    },
+    {
+      "path": "tests/test_migration_effort_phase.py",
+      "sha256": "93587721a73e8e32da998605a8934e45091f33c11dc354b1f0ccdb49eb0165dc"
+    },
+    {
+      "path": "tests/test_release_scripts.py",
+      "sha256": "048bf3e6bca211877b966dd519e82a313201000d32ec198850d9ffe8eb50433c"
+    },
+    {
+      "path": "tests/test_submission_deletion.py",
+      "sha256": "2ea64f3e18ccbf7816bf01226208c97ba640965712ee72b5b0faa34e6e1b7580"
+    },
+    {
+      "path": "tests/test_task_field_service.py",
+      "sha256": "21d9afc22584d1c89ea246686cfb6035e7d68802c6920a39b48a5cc941f1d0b5"
+    },
+    {
+      "path": "tests/test_task_material_draft.py",
+      "sha256": "860eb23e7c8a8a5bc2486bb028590339f7265b16ab216b1dd6aef0465bb3b9e9"
+    },
+    {
+      "path": "tests/test_ticket_timing.py",
+      "sha256": "cdf42ae798afefc83a938905d59ae1896afedcb72741cfbfdd263e6eccb691f3"
+    },
+    {
+      "path": "tests/test_upload_content_security.py",
+      "sha256": "a959365dca3f7699a3e405a67a70de43b36912ccfe42ab018814b4a399aee163"
+    },
+    {
+      "path": "tests/test_upload_storage.py",
+      "sha256": "942a87822ac994ac4a1d51186fae82ab21967d276aabfac5bcf0f368b7691745"
+    },
+    {
+      "path": "tests/test_vue_api_task_schedule.py",
+      "sha256": "673e3afb0f13730e7ccee7e0b51b1a70b3503f7b1ce8217f95ca8e2522e93ec5"
+    },
+    {
+      "path": "utils/access_guard.py",
+      "sha256": "ee78c9a1da4ad25611245fdef96d3644d1baa6bea1419b7ac4b5047240dc8725"
+    },
+    {
+      "path": "utils/auto_task_generator.py",
+      "sha256": "a7405d9e0729de65329369f3eda56fbe0096378418e4823ac7b6e318f4022236"
+    },
+    {
+      "path": "utils/business_time.py",
+      "sha256": "e3be6b0c63dfcad040908428bc097c6ffa036aed0aae7613e304b7f28f871cae"
+    },
+    {
+      "path": "utils/constants.py",
+      "sha256": "c5074478098943d474b2b05ead3c1b4498f8c38c70c2c0183b612c8f4bedf3a3"
+    },
+    {
+      "path": "utils/customer_task_generator.py",
+      "sha256": "811e50463407fd70d800209248679d783d7e08bcf47ab6a81194b064cab72618"
+    },
+    {
+      "path": "utils/notification_content.py",
+      "sha256": "e849feaa7171f5124e4d73111c8eb605e81f202847c04ec822f28c1cc6d7221e"
+    },
+    {
+      "path": "utils/permission.py",
+      "sha256": "c2ccf43dbf3b50116edde1d48b5c8509539b0190f1b46c5c3e05ebdb8f406c3f"
+    },
+    {
+      "path": "utils/upload.py",
+      "sha256": "944556a926170835f39cf9e619e7ea02589fc8a7cb7cdd9ade60bd5ed85bc68e"
+    },
+    {
+      "path": "utils/upload_content.py",
+      "sha256": "4294519ab05d5bc7ead5117f915a1338b8c0000377808492efb0c8c1cf4feb37"
+    }
+  ],
+  "excluded": [
+    {
+      "path": ".zcode/plans/plan-sess_03fd1558-d6da-4797-87b6-e5888e694b85.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/10 运行维护服务工具应用情况说明/10.1运维工具管理制度.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/10 运行维护服务工具应用情况说明/10.2运维工具应用情况说明.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/10 运行维护服务工具应用情况说明/运维工具评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/11 服务台管理制度及应用情况/11.1、服务台管理制度.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/11 服务台管理制度及应用情况/11.2、客户抱怨管理程序.doc",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/11 服务台管理制度及应用情况/11.3、服务台应用情况说明.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/12备品备件管理制度及应用情况/12.1、备品备件管理制度.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/12备品备件管理制度及应用情况/12.2、供应商管理程序.doc",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/12备品备件管理制度及应用情况/12.3、2024年上半年备品备件应用情况说明.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/13 知识库管理制度及应用情况/13.1、知识库管理制度.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/13 知识库管理制度及应用情况/13.2、知识库应用情况说明.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/14 运行维护服务技术研发规范/14.1、运维技术研发管理规范.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/14 运行维护服务技术研发规范/14.2、2024年度运维服务技术研发规划.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/14 运行维护服务技术研发规范/14.3、2024年运维服务技术成果说明.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.1、服务级别管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.2、服务报告管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.3、事件管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.4、问题管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.5、配置管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.6、变更管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.7、发布管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/15 运维服务过程管理文件/15.8、信息安全管理过程.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/~$知识库审核记录(2024).xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/信息安全管理记录/信息安全风险评估报告.doc",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/信息安全管理记录/信息安全风险评估表.xls",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/信息安全管理记录/信息安全风险评估计划.doc",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/发布管理记录/信江饶河水文水资源监测中心硬盘更换-发布计划.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/发布管理记录/信江饶河水文水资源监测中心硬盘更换-发布评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/FGXX-ITSM-24-04-03变更信息统计表-吉安县水利局防汛网络运维服务项目.xls",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/FGXX-ITSM-24-04-03变更信息统计表-吉安市水利局视频会议多点控制单元 （MCU）采购项目.xls",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/FGXX-ITSM-24-04-03变更信息统计表-应急管理局水利网络接入项目.xls",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/FGXX-ITSM-24-06-22变更信息统计表-鄱阳湖中心大队接入项目.xls",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/信州区水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/吉安县水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/吉安市水利局硬件变更申请表（MCU）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/广丰区水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/弋阳县水利局硬件变更申请表（防火墙).docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/德兴市水利局硬件变更申请表（防火墙).docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/横峰县水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/玉山县水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/鄱阳县水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/硬件变更申请表/铅山县水利局硬件变更申请表（防火墙）.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/变更管理记录/设备配置变更申请表/鄱阳湖水文水资源监测中心核心交换机配置变更（核心交换机).docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/备件库/供应商评价记录表(1).docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/备件库/供应商评价记录表(2).docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/备件库/合格供应商目录.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/备件库/备件检测记录-电源模块.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/服务目录/运维目录评审记录.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/知识库审核记录(2024).xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/运维工具/监控平台-运维工具评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/运维工具/运维管理平台-运维工具评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/运维工具自评估报告/监控平台-运维工具评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/运维工具自评估报告/运维管理平台-运维工具评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/FGXX-ITSM-24-04-03变更信息统计表-鹰潭市水利局运维项目.xls",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/发布/鹰潭市水利局硬盘更换-发布计划.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/发布/鹰潭市水利局硬盘更换-发布评估报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/变更/鹰潭市水利局硬件变更申请表（服务器硬盘).docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/变更/鹰潭市水利局硬件变更申请表（防火墙) .docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/配置管理记录/2024年度一季度配置管理审计报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置、审计、变更、发布/配置管理记录/鹰潭市水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/一季度配置管理审计报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/万安县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/万安县设备配置/外网防火墙.TXT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/万安县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/万安县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/二季度配置管理审计报告.docx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/井冈山市水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/井冈山市设备配置/外网防火墙.TXT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/井冈山市设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/井冈山市设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安县设备配置/外网防火墙.DAT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安县设备配置/核心交换机.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安县设备配置/核心路由器.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/会议路由器.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/内网防火墙.ebk",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/外网防火墙.ebk",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/接入交换机.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/核心交换机.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/核心路由器.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉安市设备配置/汇聚交换机.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉州区水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉州区设备配置/外网防火墙",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉州区设备配置/核心交换机.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉州区设备配置/核心路由器.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉水县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉水县设备配置/外网防火墙.DAT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉水县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/吉水县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/安福县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/安福县设备配置/外网防火墙.TXT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/安福县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/安福县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/峡江县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/峡江县设备配置/外网防火墙.DAT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/峡江县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/峡江县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/新干县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/新干县设备配置/外网防火墙.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/新干县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/新干县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/景德镇市水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/景德镇市设备配置/fwconfig",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/永丰县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/永丰县设备配置/外网防火墙.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/永丰县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/永丰县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/泰和县水利局机房设备配置清单 .xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/泰和县设备配置/外网防火墙.TXT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/泰和县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/泰和县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/渝水区县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/渝水区设备配置/外网防火墙.ebk",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/渝水区设备配置/核心交换机.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/渝水区设备配置/核心路由器.txt",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/遂川县水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/遂川县设备配置/外网防火墙.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/遂川县设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/遂川县设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/青原区水利局机房设备配置清单.xlsx",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/青原区设备配置/外网防火墙.TXT",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/青原区设备配置/核心交换机.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/ITSS2026终版/运维记录文件/配置管理记录/青原区设备配置/核心路由器.cfg",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/coding.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/信息系统集成实施与运维服务流程_2026-09.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/后续改进实施方案_2026-08.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/客户企业微信群通知改进实施方案_2026-09.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/客户层级与拓扑标准模板实施方案_2026-08.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/独立ITSM新项目完整实施蓝图_2026-08.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/通知功能拓展后续实施方案_2026-09.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/项目全景分析报告_2026-08.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "docs/项目现状与生产运维速览_2026-09.md",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "frontend/qa-field.html",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "frontend/src/qa/field.ts",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "scripts/dev_run_pg.py",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    },
+    {
+      "path": "scripts/reconcile_ticket_effort.py",
+      "reason": "未纳入本轮发布候选：原始资料、开发/QA工具或待单独审查文件；保持原状"
+    }
+  ]
+}

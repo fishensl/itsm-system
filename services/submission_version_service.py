@@ -190,11 +190,28 @@ def _upload_full_path(rel_path):
     return None
 
 
-def _remove_upload_file(rel_path):
+def _remove_upload_file(rel_path, *, excluding_version=None, excluding_asset=None, remove_all_references=False):
     """删除上传文件（含清理 uuid 空目录）；文件不存在返回 False。"""
     full = _upload_full_path(rel_path)
     if not full or not os.path.isfile(full):
         return False
+    from services.task_material_service import draft_references_path
+    # Shared drafts and historical versions are independent references.
+    if draft_references_path(full):
+        return False
+    if not remove_all_references:
+        versions = SubmissionVersion.query
+        assets = SubmissionAsset.query
+        if excluding_version is not None:
+            versions = versions.filter(SubmissionVersion.id != excluding_version)
+            if excluding_asset is None:
+                assets = assets.filter(SubmissionAsset.version_id != excluding_version)
+        if excluding_asset is not None:
+            assets = assets.filter(SubmissionAsset.id != excluding_asset)
+        if any(_upload_full_path(path) == full for (path,) in versions.with_entities(SubmissionVersion.report_file).all() if path):
+            return False
+        if any(_upload_full_path(path) == full for (path,) in assets.with_entities(SubmissionAsset.file_path).all() if path):
+            return False
     try:
         os.remove(full)
         parent = os.path.dirname(full)
@@ -212,6 +229,15 @@ def _version_entity(version):
     from models import Inspection, Ticket
     model = {'inspection': Inspection, 'ticket': Ticket}.get(version.entity_type)
     return model.query.get(version.entity_id) if model else None
+
+
+def _lock_material_tasks(versions):
+    # Match draft adoption's task-first lock order for shared inspection materials.
+    from models import Inspection, InspectionTask
+    ids = [v.entity_id for v in versions if v.entity_type == 'inspection']
+    if ids:
+        task_ids = db.session.query(Inspection.task_id).filter(Inspection.id.in_(ids))
+        InspectionTask.query.filter(InspectionTask.id.in_(task_ids)).order_by(InspectionTask.id).with_for_update().all()
 
 
 def _entity_path_fields(entity):
@@ -252,6 +278,7 @@ def delete_asset(asset_id, *, is_admin=False):
     version = asset.version_rel
     if not version:
         raise ServiceError('附件缺少所属提交版本')
+    _lock_material_tasks([version])
     entity = _version_entity(version)
     asset_type = asset.asset_type or ''
     file_name = asset.file_name or ''
@@ -261,7 +288,7 @@ def delete_asset(asset_id, *, is_admin=False):
         raise ServiceError('已通过版本的报告文件仅管理员可删除')
 
     replacement = latest_report_path(version, exclude_asset_id=asset_id)
-    file_removed = _remove_upload_file(file_path)
+    file_removed = _remove_upload_file(file_path, excluding_version=version.id, excluding_asset=asset.id)
     db.session.delete(asset)
     db.session.flush()
     if version.report_file == file_path:
@@ -284,6 +311,7 @@ def delete_version(version_id, *, is_admin=False):
     version = SubmissionVersion.query.get(version_id)
     if not version:
         raise ServiceError('提交版本不存在或已删除')
+    _lock_material_tasks([version])
     if not is_admin and version.review_status == REVIEW_APPROVED:
         raise ServiceError('已通过的提交版本仅管理员可删除')
     entity_type, entity_id = version.entity_type, version.entity_id
@@ -293,7 +321,7 @@ def delete_version(version_id, *, is_admin=False):
     paths = {version.report_file or ''}
     paths.update(a.file_path or '' for a in (version.assets or []))
     paths.discard('')
-    files_removed = sum(1 for path in paths if _remove_upload_file(path))
+    files_removed = sum(1 for path in paths if _remove_upload_file(path, excluding_version=version.id))
     for asset in list(version.assets or []):
         db.session.delete(asset)
     db.session.delete(version)
@@ -338,6 +366,7 @@ def delete_upload_file(rel_path, *, is_admin=False):
         SubmissionVersion.report_file.in_(variants)).all()
     assets = SubmissionAsset.query.filter(
         SubmissionAsset.file_path.in_(variants)).all()
+    _lock_material_tasks(versions + [asset.version_rel for asset in assets if asset.version_rel])
     entity_refs = []
     from models import Fault, Inspection, Ticket
     for model in (Inspection, Ticket, Fault):
@@ -350,7 +379,7 @@ def delete_upload_file(rel_path, *, is_admin=False):
     if not is_admin and is_primary:
         raise ServiceError('该文件已被已通过记录引用，仅管理员可删除')
 
-    file_removed = _remove_upload_file(value)
+    file_removed = _remove_upload_file(value, remove_all_references=True)
     for asset in assets:
         version = asset.version_rel
         db.session.delete(asset)

@@ -12,9 +12,11 @@
         <el-tab-pane label="进制转换" name="convert" />
         <el-tab-pane label="MAC 格式化" name="mac" />
         <el-tab-pane label="报文分析" name="packet" />
+        <el-tab-pane label="规范命令单" name="serial" />
       </el-tabs>
     </el-card>
 
+    <SerialCommandSheet v-show="activeTool === 'serial'" />
     <el-row :gutter="12" class="tool-row">
         <!-- IP 计算 -->
         <el-col v-show="showModule('network')" :xs="24" :sm="12">
@@ -125,12 +127,13 @@ import { Monitor, DataAnalysis, Link, Right } from '@element-plus/icons-vue'
 import { useUiStore } from '@/stores/ui'
 import { ipCalc, convertBase, formatMac, type IpCalcResult, type ConvertResult, type MacFormatResult } from '@/api/tools'
 import PacketAnalyzer from './PacketAnalyzer.vue'
+import SerialCommandSheet from '@/components/SerialCommandSheet.vue'
 
 const ui = useUiStore()
 const BASES = [2, 8, 10, 16]
 
-type ToolModule = 'all' | 'network' | 'convert' | 'mac' | 'packet'
-const MODULES: ToolModule[] = ['network', 'convert', 'mac', 'packet']
+type ToolModule = 'all' | 'network' | 'convert' | 'mac' | 'packet' | 'serial'
+const MODULES: ToolModule[] = ['network', 'convert', 'mac', 'packet', 'serial']
 
 // ?tool= 参数驱动（侧栏子菜单 /tools/network|convert|packet → /app/tools?tool=...）
 const route = useRoute()

@@ -63,11 +63,36 @@ def validate_upload(f, allowed_ext, max_size_mb=20):
     return True, None, safe_name
 
 
+def save_uploaded_file(f, path):
+    """Write through a private temporary file; publish inert, owner-readable data.
+
+    POSIX files become 0400 after writing. Deletion uses directory permissions.
+    Windows ACLs remain deployment-managed; setting its read-only flag would
+    prevent the existing deletion flow. Never execute or extract this file.
+    """
+    destination = os.path.abspath(os.fspath(path))
+    fd, temporary = tempfile.mkstemp(prefix='.upload-', dir=os.path.dirname(destination))
+    try:
+        with os.fdopen(fd, 'wb') as target:
+            f.save(target)
+            target.flush()
+            if os.name == 'posix':
+                os.fchmod(target.fileno(), 0o400)
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def save_temp_upload(f, suffix=None):
     """保存上传文件到临时目录并返回路径"""
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix or '')
     tmp.close()
-    f.save(tmp.name)
+    try:
+        save_uploaded_file(f, tmp.name)
+    except Exception:
+        cleanup_temp_file(tmp.name)
+        raise
     return tmp.name
 
 

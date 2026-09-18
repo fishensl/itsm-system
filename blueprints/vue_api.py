@@ -11,6 +11,7 @@ from flask import Blueprint, jsonify, request, current_app, send_from_directory,
 from flask_login import login_user, logout_user, login_required, current_user
 import os
 
+from utils.upload import save_uploaded_file
 from models import db, User
 from domain_metadata.device_categories import DEVICE_CATEGORIES
 from utils.permission import get_user_permissions, has_permission, require_permission
@@ -1546,7 +1547,7 @@ def api_device_config_backup_add(device_id):
         name_base, name_ext = os.path.splitext(safe_name)
         safe_name = f'{name_base}_{ts}{name_ext}'
         full_path = os.path.join(upload_dir, safe_name)
-        f.save(full_path)
+        save_uploaded_file(f, full_path)
         file_path = f'uploads/configs/{device_id}/{safe_name}'
         backup_method = '文件上传'
         if not content:
@@ -2069,6 +2070,8 @@ def _ticket_payload(t, customer_map=None, timing=None):
         'response_duration': timing['response_duration_text'],
         'handling_duration': timing['handling_duration_text'],
         'handling_person_days': timing['handling_person_days'],
+        'effort_rule': timing.get('effort_rule_label', '历史小时折算'),
+        'timing_quality': timing.get('timing_quality_label', '历史记录'),
         'closure_duration': timing['closure_duration_text'],
         'timing_source': timing['source'],
         'timing': timing,
@@ -2277,7 +2280,10 @@ def api_ticket_update(ticket_id):
 @require_permission('ticket:delete')
 def api_ticket_delete(ticket_id):
     from models import Ticket as _T, TicketLog
-    t = _T.query.get_or_404(ticket_id)
+    t = _T.query.filter_by(id=ticket_id).with_for_update().first_or_404()
+    from services.execution_service import has_execution_history
+    if has_execution_history('ticket', [ticket_id]):
+        return fail('工单已有个人实施记录，请保留记录并使用关闭操作', 409)
     current_app.logger.info(
         '工单删除审计(Vue): 用户[%s] 删除工单[%s](id=%s), IP=%s',
         current_user.username, t.number, t.id, request.remote_addr)
@@ -2392,7 +2398,7 @@ def api_ticket_action(ticket_id):
             report_dir = '/'.join(('uploads', 'ticket_reports', str(t3.id), uuid4().hex))
             os.makedirs(os.path.join('static', report_dir), exist_ok=True)
             report_path = '/'.join((report_dir, safe_name))
-            f.save(os.path.join('static', report_path))
+            save_uploaded_file(f, os.path.join('static', report_path))
 
         # V28: 处置进展照片（多图，multipart 字段 photos）
         progress_photos = []
@@ -2409,7 +2415,7 @@ def api_ticket_action(ticket_id):
                     return fail(err or '现场照片校验失败')
                 from uuid import uuid4
                 safe_name = f'{uuid4().hex}_{safe_name}'
-                pf.save(os.path.join(pdir, safe_name))
+                save_uploaded_file(pf, os.path.join(pdir, safe_name))
                 progress_photos.append(f'uploads/ticket_progress/{t4.id}/{safe_name}')
 
         if action == 'assign':
@@ -2712,6 +2718,7 @@ def _customer_payload(c, region_map=None, category_map=None, customer_map=None):
         'onsite_office': c.onsite_office or '',
         'has_drill': bool(c.has_drill),
         'inspection_frequency': c.inspection_frequency or '',
+        'auto_inspection_tasks': bool(c.auto_inspection_tasks),
         'notify_inherit_parent': bool(c.notify_inherit_parent),
         'device_count': c.device_count or 0,
         'category_name': (category_map or {}).get(c.category_id, ''),
@@ -3071,6 +3078,27 @@ def api_customer_create():
     return ok({'id': c.id, 'level': c.level})
 
 
+@vue_api_bp.route('/api/customers/<int:customer_id>/auto-inspection', methods=['PUT'])
+@login_required
+@require_permission('customer:edit')
+def api_customer_auto_inspection(customer_id):
+    from services.customer_service import set_auto_inspection_tasks
+    from services.base import ServiceError
+    from utils.customer_scope import require_customer_access
+    from blueprints.vue_api_sys import audit_log
+    require_customer_access(current_user, customer_id)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return fail('请提交自动巡检开关', 400)
+    try:
+        customer = set_auto_inspection_tasks(customer_id, data.get('enabled'))
+    except ServiceError as exc:
+        return fail(str(exc), 400)
+    audit_log('customer:edit', 'customer', customer.id,
+              f'自动巡检任务生成：{"开启" if customer.auto_inspection_tasks else "关闭"}')
+    return ok({'auto_inspection_tasks': customer.auto_inspection_tasks})
+
+
 @vue_api_bp.route('/api/customers/<int:customer_id>', methods=['PUT'])
 @login_required
 @require_permission('customer:edit')
@@ -3369,7 +3397,7 @@ def api_inspection_submit(inspection_id):
         subdir = f'inspection_reports/{i.id}/{uuid4().hex}'
         os.makedirs(os.path.join('static', 'uploads', subdir), exist_ok=True)
         report_path = os.path.join(subdir, safe_name)
-        request.files['report_file'].save(os.path.join('static', 'uploads', report_path))
+        save_uploaded_file(request.files['report_file'], os.path.join('static', 'uploads', report_path))
         i.submitted_report = report_path
         add_version('inspection', inspection_id, report_file=report_path,
                     content={'conclusion': i.conclusion or '', 'remark': ''},
@@ -3720,6 +3748,54 @@ def api_task_required_assets(task_id):
     })
 
 
+@vue_api_bp.route('/api/inspections/task/<int:task_id>/material-draft', methods=['GET'])
+@login_required
+@require_permission('inspection:edit')
+def api_task_material_draft(task_id):
+    from services.task_material_service import read_draft
+    from services.base import ServiceError
+    try:
+        return ok(read_draft(task_id, current_user))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
+
+
+@vue_api_bp.route('/api/inspections/task/<int:task_id>/material-draft/files/<file_id>', methods=['DELETE'])
+@login_required
+@require_permission('inspection:edit')
+def api_task_material_draft_remove(task_id, file_id):
+    from services.task_material_service import remove_draft_file
+    from services.base import ServiceError
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or type(data.get('expected_version')) is not int:
+        return fail('草稿版本必填', 400)
+    try:
+        return ok(remove_draft_file(task_id, current_user, file_id,
+                                   data['expected_version'], request.remote_addr or ''))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
+
+
+@vue_api_bp.route('/api/inspections/task/<int:task_id>/material-contributions', methods=['GET', 'POST'])
+@login_required
+@require_permission('inspection:edit')
+def api_task_material_contributions(task_id):
+    from services.task_material_service import list_contributions, adopt_contribution
+    from services.base import ServiceError
+    try:
+        if request.method == 'GET':
+            return ok(list_contributions(task_id, current_user))
+        data = request.get_json(silent=True)
+        if (not isinstance(data, dict) or any(type(data.get(key)) is not int for key in
+                ('source_user_id', 'source_version', 'expected_version'))
+                or not isinstance(data.get('file_id'), str)):
+            return fail('贡献人、文件和双方草稿版本必填', 400)
+        return ok(adopt_contribution(task_id, current_user, data['source_user_id'],
+            data['source_version'], data['file_id'], data['expected_version'], request.remote_addr or ''))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
+
+
 @vue_api_bp.route('/api/inspections/task/<int:task_id>/report', methods=['POST'])
 @login_required
 @require_permission('inspection:edit')
@@ -3760,7 +3836,7 @@ def api_inspection_upload_report(task_id):
         subdir = f'{subdir}/{uuid4().hex}'
         os.makedirs(os.path.join('static', 'uploads', subdir), exist_ok=True)
         rel = '/'.join(('uploads', subdir, safe_name))
-        f.save(os.path.join('static', rel))
+        save_uploaded_file(f, os.path.join('static', rel))
         saved_paths.append(rel)
         return rel, None
 
@@ -3774,13 +3850,24 @@ def api_inspection_upload_report(task_id):
         return fail(message, status)
 
     task = _IT.query.get_or_404(task_id)
-    if (not current_user.is_admin and task.assigned_to_user_id and
-            task.assigned_to_user_id != current_user.id):
-        return fail('仅任务执行人可以上传资料', 403)
     mode = (request.form.get('mode') or 'submit').strip().lower()
-    if mode not in ('submit', 'supplement'):
+    if mode not in ('submit', 'supplement', 'draft'):
         return fail('未知上传模式', 400)
+    from services.task_material_service import authorized_draft_task
+    if mode == 'draft':
+        try:
+            authorized_draft_task(task_id, current_user)
+        except ServiceError as exc:
+            return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
+    elif (not current_user.is_admin and task.assigned_to_user_id and
+            task.assigned_to_user_id != current_user.id):
+        return fail('仅任务负责人可以正式提交或补传资料', 403)
     supplementing = mode == 'supplement'
+    using_draft = request.form.get('use_draft') == '1'
+    try:
+        draft_version = int(request.form.get('draft_version', '0'))
+    except ValueError:
+        return fail('草稿版本无效', 400)
 
     report_path = ''
     report_skip_reason = (request.form.get('report_skip_reason') or '').strip()
@@ -3883,59 +3970,58 @@ def api_inspection_upload_report(task_id):
         if err:
             return _upload_fail('资产清单：' + (err or '文件校验失败'))
         asset_list_file_name = f.filename or ''
-        try:
-            from services.asset_list_service import import_asset_list
-            asset_import_result = import_asset_list(
-                asset_list_path, task.customer_id,
-                current_user.realname or current_user.username, asset_list_file_name,
-                commit=False)
-        except ServiceError as e:
-            current_app.logger.warning(
-                '巡检资产清单解析被拒绝 task_id=%s reason=%s', task_id, e)
-            return _upload_fail('资产清单：' + (str(e) or '解析失败'), 400)
-        except Exception:
-            current_app.logger.exception('巡检资产清单解析失败 task_id=%s', task_id)
-            return _upload_fail('资产清单解析失败，错误已记录，请检查文件后重试', 400)
-
     conclusion = (request.form.get('conclusion') or '').strip()
     remark = (request.form.get('remark') or '').strip()
     reviewer_id = request.form.get('reviewer_id') or None
     me = current_user
+    payload = {
+        'report_path': report_path,
+        'conclusion': conclusion,
+        'remark': remark,
+        'reviewer_id': reviewer_id,
+        'report_skip_reason': report_skip_reason,
+        'config_zip_path': config_zip_path,
+        'config_zip_file_name': config_zip_file_name,
+        'config_zip_device_id': config_zip_device_id,
+        'config_zip_skip_reason': config_zip_skip_reason,
+        'config_texts': config_texts,
+        'config_text_skip_reason': config_text_skip_reason,
+        'topology_file_path': topology_file_path,
+        'topology_file_name': topology_file_name,
+        'topology_skip_reason': topology_skip_reason,
+        'asset_list_path': asset_list_path,
+        'asset_list_file_name': asset_list_file_name,
+        'asset_list_skip_reason': asset_list_skip_reason,
+    }
     try:
+        if mode == 'draft':
+            from services.task_material_service import save_draft
+            return ok({'draft_saved': True, 'draft': save_draft(
+                task.id, me, payload, draft_version, request.remote_addr or '',
+                replace_fields=request.form.keys())})
+        if using_draft:
+            from services.task_material_service import merge_draft
+            payload, _ = merge_draft(task.id, me, payload, draft_version, consume=True,
+                                     replace_fields=request.form.keys())
+        if payload['asset_list_path']:
+            from services.asset_list_service import import_asset_list
+            asset_import_result = import_asset_list(
+                payload['asset_list_path'], task.customer_id,
+                me.realname or me.username, payload['asset_list_file_name'], commit=False)
         if supplementing:
+            supplement_payload = {k: v for k, v in payload.items()
+                                  if not k.endswith('_skip_reason') and k != 'reviewer_id'}
             inspection, version, asset_result = supplement_report_assets_for_task(
-                task.id, current_user_id=me.id,
-                current_user_name=me.realname or me.username,
-                force=me.is_admin,
-                report_path=report_path, conclusion=conclusion, remark=remark,
-                config_zip_path=config_zip_path, config_zip_file_name=config_zip_file_name,
-                config_zip_device_id=config_zip_device_id,
-                config_texts=config_texts,
-                topology_file_path=topology_file_path, topology_file_name=topology_file_name,
-                asset_list_path=asset_list_path, asset_list_file_name=asset_list_file_name,
-            )
+                task.id, current_user_id=me.id, current_user_name=me.realname or me.username,
+                force=me.is_admin, **supplement_payload)
         else:
             inspection, version, asset_result = upload_report_for_task(
-                task.id, report_path, conclusion,
-                current_user_id=me.id,
-                current_user_name=me.realname or me.username,
-                force=me.is_admin,
-                remark=remark,
-                reviewer_id=reviewer_id,
-                report_skip_reason=report_skip_reason,
-                config_zip_path=config_zip_path, config_zip_file_name=config_zip_file_name,
-                config_zip_device_id=config_zip_device_id,
-                config_zip_skip_reason=config_zip_skip_reason,
-                config_texts=config_texts, config_text_skip_reason=config_text_skip_reason,
-                topology_file_path=topology_file_path, topology_file_name=topology_file_name,
-                topology_skip_reason=topology_skip_reason,
-                asset_list_path=asset_list_path, asset_list_file_name=asset_list_file_name,
-                asset_list_skip_reason=asset_list_skip_reason,
-            )
+                task.id, current_user_id=me.id, current_user_name=me.realname or me.username,
+                force=me.is_admin, **payload)
     except ServiceError as e:
         current_app.logger.warning('巡检资料%s被拒绝 task_id=%s reason=%s',
                                    '补传' if supplementing else '提交', task_id, e)
-        return _upload_fail(str(e) or ('补传失败' if supplementing else '上传失败'), 400)
+        return _upload_fail(str(e) or ('补传失败' if supplementing else '上传失败'), e.code if isinstance(e.code, int) else 400)
     except Exception:
         current_app.logger.exception('巡检资料%s失败 task_id=%s',
                                      '补传' if supplementing else '提交', task_id)
@@ -4627,6 +4713,8 @@ def api_v2_ticket_export():
             'response_duration': timing['response_duration_text'],
             'handling_duration': timing['handling_duration_text'],
             'handling_person_days': timing['handling_person_days'],
+            'effort_rule': timing.get('effort_rule_label', '历史小时折算'),
+            'timing_quality': timing.get('timing_quality_label', '历史记录'),
             'closure_duration': timing['closure_duration_text'],
             'timing_source': timing['source'],
         }.get(code, '')
@@ -4690,6 +4778,8 @@ def api_v2_ticket_export_bundle():
             'response_duration': timing['response_duration_text'],
             'handling_duration': timing['handling_duration_text'],
             'handling_person_days': timing['handling_person_days'],
+            'effort_rule': timing.get('effort_rule_label', '历史小时折算'),
+            'timing_quality': timing.get('timing_quality_label', '历史记录'),
             'closure_duration': timing['closure_duration_text'],
             'timing_source': timing['source'],
         }.get(code, '')
@@ -4768,6 +4858,8 @@ def api_v2_fault_export():
             'handling_started_at': timing['started_at'],
             'handling_duration': timing['handling_duration_text'],
             'handling_person_days': timing['handling_person_days'],
+            'effort_rule': timing.get('effort_rule_label', '历史小时折算'),
+            'timing_quality': timing.get('timing_quality_label', '历史记录'),
             'timing_source': timing['source'],
             'ticket_number': ticket_map.get(r.ticket_id, ''),
             'created_at': r.created_at.strftime('%Y-%m-%d %H:%M') if r.created_at else '',

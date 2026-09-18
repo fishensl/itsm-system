@@ -17,6 +17,7 @@ from utils.business_time import (
     format_beijing,
     format_duration,
     person_days,
+    interval_person_days,
 )
 from utils.constants import (
     FAULT_RESOLVED,
@@ -25,7 +26,7 @@ from utils.constants import (
 from utils.json_fields import dumps_json
 
 
-ALGORITHM_VERSION = 1
+ALGORITHM_VERSION = 2
 TIMING_EVENT_TYPES = frozenset({
     'start', 'submit', 'audit_reject', 'audit_approve', 'suspend', 'resume',
     'accept', 'close', 'reopen',
@@ -120,23 +121,33 @@ def _natural_seconds(start, end):
     return int((end - start).total_seconds())
 
 
-def _calculate(ticket, now=None, cycle_no=None, events=None, legacy_suspensions=None):
+def _calculate(ticket, now=None, cycle_no=None, events=None, legacy_suspensions=None,
+               legacy=False):
     now = now or datetime.utcnow()
     cycle_no = int(cycle_no or current_cycle(ticket.id))
     events = _events(ticket.id, cycle_no) if events is None else events
     start_event = next((event for event in events if event.event_type == 'start'), None)
     finish_event = next((event for event in reversed(events)
                          if event.event_type in FINISH_EVENT_TYPES), None)
+    # Rejection is a materials revision, not a fresh execution segment.
+    if not legacy:
+        finish_event = next((event for event in events if event.event_type == 'submit'),
+                            finish_event)
     closure_event = next((event for event in reversed(events)
                           if event.event_type in {'accept', 'close'}), None)
 
     estimated_reasons = []
+    if not legacy and finish_event and finish_event.event_type != 'submit':
+        estimated_reasons.append('缺少首次提交事件，以审核/关闭时间估算结束边界')
     started_at = start_event.occurred_at_utc if start_event else None
     if not started_at and cycle_no == 1 and ticket.started_at:
         started_at = ticket.started_at
         estimated_reasons.append('缺少结构化 start 事件，使用历史 started_at')
 
     finished_at = finish_event.occurred_at_utc if finish_event else None
+    if not finished_at and not legacy and cycle_no == 1 and ticket.completed_at:
+        finished_at = ticket.completed_at
+        estimated_reasons.append('缺少 submit 事件，使用历史 completed_at')
     if not finished_at and cycle_no == 1:
         if ticket.audit_status == '通过' and ticket.audit_at:
             finished_at = ticket.audit_at
@@ -172,6 +183,8 @@ def _calculate(ticket, now=None, cycle_no=None, events=None, legacy_suspensions=
     closure_seconds = (_natural_seconds(ticket.created_at, closure_at)
                        if closure_at else None)
     source = 'events' if start_event else ('estimated' if started_at else 'unknown')
+    effort = (person_days(handling_seconds) if legacy else
+              interval_person_days([(started_at, handling_end)], exclusions))
     return {
         'source': source,
         'cycle_no': cycle_no,
@@ -180,12 +193,14 @@ def _calculate(ticket, now=None, cycle_no=None, events=None, legacy_suspensions=
         'finished_at': finished_at,
         'response_seconds': response_seconds,
         'handling_seconds': handling_seconds,
+        'handling_person_days': effort,
+        'effort_rule': 'legacy_hours_v1' if legacy else 'natural_half_day_v2',
         'closure_seconds': closure_seconds,
         'suspended_business_seconds': suspended_business_seconds,
         'is_estimated': bool(estimated_reasons),
         'estimate_reason': '；'.join(estimated_reasons),
         'finish_source': finish_event.event_type if finish_event else '',
-        'algorithm_version': ALGORITHM_VERSION,
+        'algorithm_version': 1 if legacy else ALGORITHM_VERSION,
         'calendar_version': DEFAULT_CALENDAR.version,
         'active': bool(started_at and not finished_at),
     }
@@ -200,6 +215,10 @@ def _snapshot_calculation(snapshot, ticket):
         'finished_at': snapshot.finished_at_utc,
         'response_seconds': snapshot.response_seconds or 0,
         'handling_seconds': snapshot.handling_seconds or 0,
+        'handling_person_days': (person_days(snapshot.handling_seconds)
+                                 if snapshot.algorithm_version == 1
+                                 else snapshot.handling_person_days),
+        'effort_rule': snapshot.effort_rule or 'legacy_hours_v1',
         'closure_seconds': snapshot.closure_seconds,
         'suspended_business_seconds': snapshot.suspended_business_seconds or 0,
         'is_estimated': bool(snapshot.is_estimated),
@@ -212,6 +231,9 @@ def _snapshot_calculation(snapshot, ticket):
 
 
 def _serialize(calculation):
+    quality = ('historical' if calculation['algorithm_version'] == 1 else
+               'unknown' if calculation['handling_person_days'] is None else
+               'estimated' if calculation['is_estimated'] else 'complete')
     return {
         'source': calculation['source'],
         'cycle_no': calculation['cycle_no'],
@@ -222,7 +244,13 @@ def _serialize(calculation):
         'response_duration_text': format_duration(calculation['response_seconds']),
         'handling_seconds': calculation['handling_seconds'],
         'handling_duration_text': format_duration(calculation['handling_seconds']),
-        'handling_person_days': person_days(calculation['handling_seconds']),
+        'handling_person_days': calculation['handling_person_days'],
+        'effort_rule': calculation['effort_rule'],
+        'timing_quality': quality,
+        'timing_quality_label': {'historical': '历史核定', 'unknown': '待补记录',
+                                  'estimated': '估算', 'complete': '记录完整'}[quality],
+        'effort_rule_label': ('历史小时折算' if calculation['algorithm_version'] == 1
+                              else '自然日半天粒度'),
         'closure_seconds': calculation['closure_seconds'],
         'closure_duration_text': format_duration(calculation['closure_seconds']),
         'suspended_business_seconds': calculation['suspended_business_seconds'],
@@ -295,9 +323,12 @@ def ticket_timing_payloads(tickets, now=None):
 def freeze_ticket_timing(ticket, finish_source, source='api', now=None):
     now = now or datetime.utcnow()
     cycle_no = current_cycle(ticket.id)
-    calculation = _calculate(ticket, now=now, cycle_no=cycle_no)
     snapshot = TicketTimingSnapshot.query.filter_by(
         ticket_id=ticket.id, cycle_no=cycle_no).first()
+    # A settled cycle is immutable, including its historical calculation rule.
+    if snapshot:
+        return snapshot
+    calculation = _calculate(ticket, now=now, cycle_no=cycle_no, legacy=source == 'backfill')
     if not snapshot:
         snapshot = TicketTimingSnapshot(ticket_id=ticket.id, cycle_no=cycle_no)
         db.session.add(snapshot)
@@ -307,7 +338,9 @@ def freeze_ticket_timing(ticket, finish_source, source='api', now=None):
     snapshot.suspended_business_seconds = calculation['suspended_business_seconds']
     snapshot.started_at_utc = calculation['started_at']
     snapshot.finished_at_utc = calculation['finished_at'] or now
-    snapshot.algorithm_version = ALGORITHM_VERSION
+    snapshot.algorithm_version = calculation['algorithm_version']
+    snapshot.handling_person_days = calculation['handling_person_days']
+    snapshot.effort_rule = calculation['effort_rule']
     snapshot.calendar_version = DEFAULT_CALENDAR.version
     snapshot.is_estimated = calculation['is_estimated']
     snapshot.estimate_reason = calculation['estimate_reason']
@@ -361,6 +394,8 @@ def fault_timing_payload(fault, now=None):
         'handling_seconds': seconds,
         'handling_duration_text': format_duration(seconds),
         'handling_person_days': person_days(seconds),
+        'effort_rule': 'legacy_hours_v1',
+        'timing_quality': 'historical',
         'closure_seconds': _natural_seconds(
             beijing_naive_to_utc(fault.fault_time), finished_at),
         'closure_duration_text': format_duration(
@@ -370,7 +405,7 @@ def fault_timing_payload(fault, now=None):
         'is_estimated': estimated,
         'estimate_reason': '缺少处置开始时间，使用故障时间' if estimated else '',
         'finish_source': 'recovery' if finished_at else '',
-        'algorithm_version': ALGORITHM_VERSION,
+        'algorithm_version': 1,
         'calendar_version': DEFAULT_CALENDAR.version,
         'active': active,
     }

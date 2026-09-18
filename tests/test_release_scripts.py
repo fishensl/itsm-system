@@ -166,3 +166,27 @@ def test_backup_timer_units_are_installed_and_hardened():
     web_service = (ROOT / 'scripts' / 'itsm.service').read_text(encoding='utf-8')
     assert 'UMask=0077' in web_service
     assert '--no-control-socket' in web_service
+
+
+@pytest.mark.parametrize('filename, end_marker', [
+    ('update.sh', '# ---- 7. 重启服务 ----'),
+    ('rollback.sh', 'echo "启动服务..."'),
+])
+def test_deferred_release_exits_before_starting_services(tmp_path, filename, end_marker):
+    if not BASH:
+        pytest.skip('bash unavailable')
+    script = (ROOT / 'scripts' / filename).read_text(encoding='utf-8')
+    start = script.index('if [ "${ITSM_DEFER_SERVICE_START:-0}" = 1 ]; then')
+    block = script[start:script.index(end_marker, start)]
+    env = dict(os.environ, ITSM_DEFER_SERVICE_START='1', APP_DIR=tmp_path.as_posix())
+    result = subprocess.run([BASH, '-c', block + '\nexit 99'], env=env,
+                            capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+def test_offline_failures_cannot_fall_through_to_network():
+    script = (ROOT / 'scripts' / 'update.sh').read_text(encoding='utf-8')
+    assert 'git pull --ff-only' in script
+    assert '禁止回退联网拉取" >&2\n            return 1' in script
+    assert '离线前端包校验或部署失败，禁止网络回退' in script
+    assert script.index('systemctl stop itsm\n') < script.index('bash "${APP_DIR}/scripts/backup.sh"')

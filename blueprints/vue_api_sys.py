@@ -7,6 +7,7 @@ from flask import request, current_app
 from flask_login import login_required, current_user
 
 from blueprints.vue_api import vue_api_bp, ok, fail
+from utils.upload import save_uploaded_file
 from models import db, Role, user_regions
 from utils.permission import require_permission, admin_required
 from utils.operation_token import require_op_token
@@ -858,7 +859,7 @@ def api_backup_import():
         return fail(f'导入前自动备份失败，已停止导入：{e}', 500)
 
     try:
-        f.save(tmp_path)
+        save_uploaded_file(f, tmp_path)
         result = None
         try:
             from utils.data_io import perform_import, finalize_import_restore

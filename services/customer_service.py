@@ -10,6 +10,16 @@ from utils.json_fields import dumps_json, parse_json
 from .base import ServiceError, transaction
 
 
+@transaction
+def set_auto_inspection_tasks(customer_id, enabled):
+    """只修改自动生成偏好，不改变已有任务或巡检频率。"""
+    if type(enabled) is not bool:
+        raise ServiceError('自动巡检开关必须为布尔值')
+    customer = Customer.query.filter_by(id=customer_id).with_for_update().first_or_404()
+    customer.auto_inspection_tasks = enabled
+    return customer
+
+
 def _parse_contract_date(raw):
     """合同服务期日期解析：''/None → None；支持 YYYY-MM-DD；非法值抛 ServiceError"""
     if raw in (None, ''):

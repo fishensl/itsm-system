@@ -22,6 +22,9 @@
               @click="confirmDeleteVersion(v)">删除本轮</el-button>
           </div>
           <div class="vt-content">
+            <div v-for="(source, index) in materialSources(v)" :key="`source-${index}`" class="vt-row">
+              <span class="vt-label">资料贡献</span><span>{{ source.author }} · {{ source.category }}：{{ source.name }}</span>
+            </div>
             <template v-if="v.content?.conclusion">
               <div class="vt-row"><span class="vt-label">结论</span>{{ v.content.conclusion }}</div>
             </template>
@@ -159,6 +162,12 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ (e: 'deleted'): void }>()
+
+function materialSources(v: SubmissionVersion): { author: string; category: string; name: string }[] {
+  const sources = v.content?.material_sources
+  if (!Array.isArray(sources)) return []
+  return sources.filter((source) => source && typeof source.author === 'string' && typeof source.category === 'string' && typeof source.name === 'string')
+}
 
 const user = useUserStore()
 const ui = useUiStore()

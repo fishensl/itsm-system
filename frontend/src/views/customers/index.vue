@@ -85,6 +85,17 @@
                 设备 {{ node.device_count }}
               </el-tag>
               <span class="row-actions" @click.stop>
+                <el-tooltip content="关闭后停止新增自动巡检任务，已有任务保留。开启后按原频率由定时任务生成；合同过期仍会暂停。">
+                  <span class="auto-inspection-control">
+                    <span>{{ fieldLabel('auto_inspection_tasks', '自动巡检', 'list') }}</span>
+                    <el-switch :model-value="node.auto_inspection_tasks"
+                      :aria-label="`${node.name}自动巡检`"
+                      :loading="autoInspectionSaving.has(node.id)"
+                      :disabled="!user.hasPerm('customer:edit')"
+                      @change="toggleAutoInspection(node as Customer, Boolean($event))" />
+                    <small v-if="node.auto_inspection_tasks && node.contract_status === '已过期'">到期暂停</small>
+                  </span>
+                </el-tooltip>
                 <el-button v-if="user.hasPerm('customer:notify')" size="small" link type="primary"
                   @click="notifyDialog?.open((node as Customer).id, node.name)">通知设置</el-button>
                 <el-button v-if="user.hasPerm('customer:edit')" size="small" link type="primary"
@@ -366,7 +377,7 @@ import { useUiStore } from '@/stores/ui'
 import { handleExportResult } from '@/utils/export'
 import { downloadImportTemplate } from '@/utils/importTemplate'
 import {
-  fetchCustomer, createCustomer, updateCustomer, deleteCustomer,
+  setCustomerAutoInspection, fetchCustomer, createCustomer, updateCustomer, deleteCustomer,
   fetchCustomerDicts, fetchCustomerTree, exportCustomers, importCustomers,
   CUSTOMER_LEVEL_TAG, CUSTOMER_LEVEL_LABELS, CONTRACT_STATUS_TAG,
   type Customer, type CustomerDicts, type CustomerForm, type CustomerTreeGroup, type RegionItem,
@@ -377,6 +388,21 @@ const notifyDialog = ref<InstanceType<typeof CustomerNotifyDialog>>()
 const user = useUserStore()
 const ui = useUiStore()
 const metadata = ref<EntityMeta>()
+const autoInspectionSaving = ref(new Set<number>())
+async function toggleAutoInspection(customer: Customer, enabled: boolean) {
+  if (autoInspectionSaving.value.has(customer.id)) return
+  autoInspectionSaving.value.add(customer.id)
+  try {
+    const result = await setCustomerAutoInspection(customer.id, enabled)
+    customer.auto_inspection_tasks = result.auto_inspection_tasks
+    if (detail.value?.id === customer.id) detail.value.auto_inspection_tasks = result.auto_inspection_tasks
+    ui.toast(enabled ? '自动巡检已开启，将按原配置定时生成' : '自动巡检已关闭，已有任务保留', 'success')
+  } catch (e) {
+    ui.toast((e as Error).message, 'error')
+  } finally {
+    autoInspectionSaving.value.delete(customer.id)
+  }
+}
 
 function fieldLabel(key: string, fallback: string, profile = 'detail') {
   return entityFieldLabel(metadata.value, key, fallback, profile)
@@ -690,6 +716,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.auto-inspection-control { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .filter-card { margin-bottom: 12px; }
 .filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filter-search { width: 220px; max-width: 100%; }
