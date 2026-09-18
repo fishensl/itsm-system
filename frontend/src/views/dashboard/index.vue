@@ -61,8 +61,9 @@
           </div>
         </el-card>
 
-        <!-- 即将到期客户（V28，仅客户管理者可见） -->
-        <el-card v-if="data?.expiring_customers?.length" shadow="never" class="section-card reminder-card">
+      </aside>
+      <!-- 即将到期客户（V28，仅客户管理者可见） -->
+        <el-card v-if="data?.expiring_customers?.length" shadow="never" class="section-card reminder-card customer-reminder">
           <template #header>
             <div class="section-header"><span>即将到期客户</span></div>
           </template>
@@ -74,8 +75,6 @@
             </el-tag>
           </div>
         </el-card>
-
-      </aside>
       <el-card v-if="data" shadow="never" class="section-card shortcut-card">
           <template #header>
             <div class="section-header"><span>快捷入口</span></div>
@@ -431,18 +430,21 @@ const go = (url: string) => {
   height: 260px;
   width: 100%;
 }
-.workbench-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); grid-template-areas: "field shortcuts" "planned reminders"; gap: 16px; align-items: start; }
-.field-slot { grid-area: field; min-width: 0; }
-.planned-tasks { grid-area: planned; min-width: 0; }
+.workbench-layout { margin-bottom: 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); grid-template-areas: "field shortcuts" "planned reminders"; gap: 16px; align-items: stretch; }
+.field-slot { grid-area: field; min-width: 0; display: flex; }
+.field-slot :deep(.field-workbench) { flex: 1; min-width: 0; box-sizing: border-box; }
+.planned-tasks { grid-area: planned; min-width: 0; display: flex; }
 .workbench-sidebar { grid-area: reminders; min-width: 0; }
 .shortcut-card { grid-area: shortcuts; min-width: 0; }
 .workbench-layout.without-field { grid-template-areas: "planned shortcuts" ". reminders"; }
 .workbench-layout :deep(.field-workbench), .workbench-layout .section-card { margin: 0; }
-.workbench-sidebar { display: grid; gap: 16px; }
+.workbench-sidebar { display: flex; }
+.customer-reminder { grid-column: 2; }
 .reminder-card :deep(.el-card__body) { max-height: 320px; overflow-y: auto; }
 @media (max-width: 991px) {
   .workbench-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "field" "planned" "shortcuts" "reminders"; }
   .workbench-layout.without-field { grid-template-areas: "planned" "shortcuts" "reminders"; }
+  .customer-reminder { grid-column: 1; }
 }
 .equal-scroll { max-height: 300px; overflow-y: auto; }
 .effort-values { display: flex; gap: 12px 32px; flex-wrap: wrap; }
