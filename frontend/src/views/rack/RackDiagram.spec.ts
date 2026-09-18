@@ -3,6 +3,29 @@ import { mount } from '@vue/test-utils'
 import RackDiagram from './RackDiagram.vue'
 
 describe('rack diagram', () => {
+  it('distinguishes unclassified and same-type installations and preserves colors across ordering and sides', async () => {
+    const devices = ['显示器', '电源时序器', '视频会议终端', '中控', '矩阵', '音频处理器', '功放', '控制主机']
+      .map((name, i) => ({ id: i + 1, name, start_u: i + 1, occupy_u: 1,
+        device_type: i < 4 ? '' : '音视频设备', install_side: i === 7 ? '背面' : '正面', is_in_use: i !== 6 }))
+    const wrapper = mount(RackDiagram, {
+      props: { totalU: 42, side: '正面', canEdit: false, devices: devices as never },
+      global: { stubs: { 'el-dialog': true, 'el-input': true, 'el-button': true } },
+    })
+    const colors = () => Object.fromEntries(wrapper.findAll('.rack-block').map(b => [
+      b.attributes('data-install-id'), (b.element as HTMLElement).style.borderColor,
+    ]))
+    const before = colors()
+    expect(Object.values(before).every(Boolean)).toBe(true)
+    expect(new Set(Object.values(before)).size).toBe(7)
+    expect(wrapper.find('[data-install-id="7"]').classes()).toContain('inactive')
+    expect(wrapper.find('[data-install-id="7"]').text()).toContain('停用')
+    await wrapper.setProps({ devices: [...devices].reverse() as never })
+    expect(colors()).toEqual(before)
+    await wrapper.setProps({ side: '背面' })
+    expect(Object.values(before)).not.toContain(Object.values(colors())[0])
+    await wrapper.setProps({ side: '正面' })
+    expect(colors()).toEqual(before)
+  })
   it('fits all 42 units by default and magnifies inside its viewport without losing selection', async () => {
     const wrapper = mount(RackDiagram, {
       props: { totalU: 42, side: '正面', canEdit: true, devices: [

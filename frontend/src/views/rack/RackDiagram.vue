@@ -13,7 +13,7 @@
     <button v-for="device in visible" :key="device.id" class="rack-block"
       :class="{ inactive: device.is_in_use === false, match: search.trim() && matches(device) }"
       :data-install-id="device.id"
-      :style="{ color: inactiveDeviceColor(device.is_in_use), gridRow: `${totalU-device.start_u-device.occupy_u+2} / span ${device.occupy_u}`, borderColor: color(device), backgroundColor: `color-mix(in srgb, ${color(device)} 14%, var(--el-bg-color))` }"
+      :style="{ color: inactiveDeviceColor(device.is_in_use), gridRow: `${totalU-device.start_u-device.occupy_u+2} / span ${device.occupy_u}`, borderColor: color(device), backgroundColor: `color-mix(in srgb, ${color(device)} 25%, var(--el-bg-color))` }"
       :title="`${device.name} · ${device.start_u}–${device.start_u+device.occupy_u-1}U · ${device.model || ''} ${device.ip || ''}`"
       @click="selected = device; emit('select', device)">
       <strong>{{ device.is_in_use === false ? '停用 · ' : '' }}{{ device.name }}</strong><span v-if="device.occupy_u > 1">{{ device.device_type || '未分类' }} · {{ device.start_u }}–{{ device.start_u+device.occupy_u-1 }}U · {{ device.model }} {{ device.ip }}</span>
@@ -33,6 +33,13 @@ import type { RackInstall } from '@/api/rack'
 const props = defineProps<{ totalU: number; devices: RackInstall[]; side: string; canEdit: boolean }>()
 const emit = defineEmits<{ (e: 'adjust', device: RackInstall): void; (e: 'empty', u: number): void; (e: 'select', device: RackInstall): void }>()
 const visible = computed(() => props.devices.filter(d => (d.install_side || '正面') === props.side))
+// Color identifies an installation, not a device category. Include both sides
+// and sort by immutable IDs so search, API ordering and side switches are stable.
+const deviceColors = computed(() => new Map(
+  [...props.devices].sort((a, b) => a.id - b.id).map((device, index) => [
+    device.id, `hsl(${(210 + index * 137.508) % 360} 65% 58%)`,
+  ]),
+))
 const occupied = computed(() => new Set(visible.value.flatMap(d => Array.from({ length: d.occupy_u }, (_, i) => d.start_u + i))))
 const selected = ref<RackInstall | null>(null)
 const expanded = ref(false)
@@ -51,8 +58,7 @@ async function focusDevice(device: RackInstall) {
 defineExpose({ focusDevice })
 function locate() { const block = diagram.value?.querySelector<HTMLButtonElement>('.match'); block?.scrollIntoView({ block: 'center', behavior: 'smooth' }); block?.focus({ preventScroll: true }) }
 function color(device: RackInstall) {
-  const types: Record<string, string> = { '交换机': '#409eff', '路由器': '#23a886', '防火墙': '#df7373', '服务器': '#b582e6', '配线架': '#d99b31' }
-  return types[device.device_type || ''] || '#8995a5'
+  return deviceColors.value.get(device.id)
 }
 </script>
 <style scoped>
