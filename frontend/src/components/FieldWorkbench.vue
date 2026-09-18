@@ -23,8 +23,8 @@
     <p v-else-if="!loading && !visibleTasks.length && !visibleTickets.length && !error" class="compact-empty">本页暂无正在实施或待返程的任务</p>
     <el-button v-if="otherCount" class="expand-tasks" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起其余任务' : `展开本页其余任务（${otherCount}）` }}</el-button>
     <el-pagination v-if="total > 12" v-model:current-page="page" :page-size="12" :total="total" layout="prev, pager, next" @current-change="load" />
-    <TaskMaterials ref="materials" materials-only @materials-saved="load" />
-    <TicketMaterials ref="ticketMaterials" materials-only @materials-saved="load" />
+    <TaskMaterials class="materials-host" ref="materials" materials-only @materials-saved="load" />
+    <TicketMaterials class="materials-host" ref="ticketMaterials" materials-only @materials-saved="load" />
   </section>
 </template>
 <script setup lang="ts">
@@ -62,6 +62,7 @@ async function load() {
 onMounted(load)
 </script>
 <style scoped>
+.field-workbench :deep(.materials-host) { padding: 0; margin: 0; }
 .field-workbench { margin-block: 12px 16px; padding: 16px; border: 1px solid var(--itsm-border); border-radius: 8px; background: var(--itsm-card-bg); }
 h3 { margin: 0; font-size: 14px; }
 header { margin-bottom: 12px; }

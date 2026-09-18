@@ -19,13 +19,15 @@
       </el-col>
     </el-row>
 
-    <!-- 我的待办 + 快捷入口（等高） -->
-    <el-row :gutter="12" class="mt-3 equal-row">
-      <el-col :xs="24" :md="14" class="equal-col">
+    </div>
+    <div class="workbench-layout">
+      <main class="workbench-main">
+        <FieldWorkbench v-if="fieldUser.hasPerm('task:phase:record')" @effort-loaded="personalEffort = $event" />
+        <div v-if="data" class="planned-tasks">
         <el-card shadow="never" class="section-card">
           <template #header>
             <div class="section-header">
-              <span>我的待办</span>
+              <span>我的待办 · 计划任务</span>
               <span class="section-count">{{ data?.my_tasks?.length || 0 }} 项</span>
             </div>
           </template>
@@ -39,31 +41,12 @@
           </div>
           <el-empty v-else description="暂无待办任务" :image-size="60" />
         </el-card>
-      </el-col>
-      <el-col :xs="24" :md="10" class="equal-col">
-        <el-card shadow="never" class="section-card">
-          <template #header>
-            <div class="section-header"><span>快捷入口</span></div>
-          </template>
-          <div class="quick-grid">
-            <div v-for="q in data?.quick_entries || []" :key="q.url" class="quick-item" @click="go(q.url)">
-              <el-icon :size="19" color="var(--itsm-primary)"><component :is="q.icon" /></el-icon>
-              <div class="quick-title">{{ q.title }}</div>
-              <div class="quick-sub">{{ q.sub }}</div>
-            </div>
-          </div>
-        </el-card>
 
-      </el-col>
-    </el-row>
-    </div>
-
-    <FieldWorkbench v-if="fieldUser.hasPerm('task:phase:record')" @effort-loaded="personalEffort = $event" />
-
-    <div v-if="data">
-    <div class="reminder-grid">
+        </div>
+      </main>
+      <aside v-if="data" class="workbench-sidebar" aria-label="提醒与快捷入口">
         <!-- 即将到期授权 -->
-        <el-card v-if="data?.expiring_devices?.length" shadow="never" class="section-card mt-3">
+        <el-card v-if="data?.expiring_devices?.length" shadow="never" class="section-card reminder-card">
           <template #header>
             <div class="section-header"><span>30 天内到期授权</span></div>
           </template>
@@ -79,7 +62,7 @@
         </el-card>
 
         <!-- 即将到期客户（V28，仅客户管理者可见） -->
-        <el-card v-if="data?.expiring_customers?.length" shadow="never" class="section-card mt-3">
+        <el-card v-if="data?.expiring_customers?.length" shadow="never" class="section-card reminder-card">
           <template #header>
             <div class="section-header"><span>即将到期客户</span></div>
           </template>
@@ -91,8 +74,19 @@
             </el-tag>
           </div>
         </el-card>
+<el-card shadow="never" class="section-card shortcut-card">
+          <template #header>
+            <div class="section-header"><span>快捷入口</span></div>
+          </template>
+          <div class="quick-grid">
+            <button type="button" v-for="q in (data?.quick_entries || []).slice(0, 3)" :key="q.url" class="quick-item" @click="go(q.url)">
+              <div class="quick-title">{{ q.title }}</div>
+            </button>
+          </div>
+        </el-card>
+      </aside>
     </div>
-
+    <div v-if="data">
     <!-- 最近巡检 + 设备类型分布（等高） -->
     <el-row :gutter="12" class="mt-3 equal-row">
       <el-col :xs="24" :md="14" class="equal-col">
@@ -363,13 +357,17 @@ const go = (url: string) => {
 }
 .quick-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .quick-item {
   border: 1px solid var(--itsm-border);
   border-radius: 8px;
-  padding: 10px;
+  padding: 10px 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-height: 44px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -432,8 +430,12 @@ const go = (url: string) => {
   height: 260px;
   width: 100%;
 }
-.reminder-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; }
-.reminder-grid .section-card { margin-top: 0; }
+.workbench-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); gap: 16px; align-items: start; }
+.workbench-main, .workbench-sidebar { min-width: 0; }
+.workbench-main :deep(.field-workbench) { margin-top: 0; }
+.workbench-sidebar .section-card { margin-top: 0; }
+.reminder-card :deep(.el-card__body) { max-height: 320px; overflow-y: auto; }
+@media (max-width: 991px) { .workbench-layout { grid-template-columns: minmax(0, 1fr); } }
 .equal-scroll { max-height: 300px; overflow-y: auto; }
 .effort-values { display: flex; gap: 12px 32px; flex-wrap: wrap; }
 .effort-details { margin-top: 8px; color: var(--itsm-text-muted); font-size: 13px; }
