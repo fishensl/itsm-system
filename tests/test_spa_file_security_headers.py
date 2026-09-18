@@ -60,3 +60,38 @@ def test_application_resources_keep_site_csp(tmp_path, monkeypatch, authenticate
                      '/static/vendor/../uploads/configs/secret.cfg']:
             with client.get(path) as response:
                 assert response.status_code == 404
+
+
+@pytest.mark.parametrize('csp_enabled', [False, True])
+def test_topology_editor_shell_is_not_a_sandboxed_attachment(csp_enabled):
+    from pathlib import Path
+    from inspect import unwrap
+    from blueprints.topology import topology_editor
+
+    app = Flask(__name__, root_path=str(Path(__file__).resolve().parents[1]))
+    app.config.update(TESTING=True, SECRET_KEY='test', CSP_ENABLED=csp_enabled)
+    login = LoginManager(app)
+    login.user_loader(lambda user_id: None)
+    setup_security_headers(app)
+    register_file_access_security(app)
+    # Exercise the real fixed-file response independently of database/login setup.
+    app.add_url_rule('/topologies/editor/<int:id>', 'topology.topology_editor',
+                     unwrap(topology_editor))
+
+    @app.get('/topologies/attachment')
+    def attachment():
+        return send_file(io.BytesIO(b'<html>untrusted</html>'),
+                         mimetype='text/html', download_name='editor-shell.html')
+
+    client = app.test_client()
+    for method in ('GET', 'HEAD'):
+        response = client.open('/topologies/editor/0', method=method)
+        assert response.status_code == 200
+        assert 'Content-Disposition' in response.headers
+        policy = response.headers.get('Content-Security-Policy', '')
+        assert 'sandbox' not in policy
+        assert "default-src 'none'" not in policy
+        if csp_enabled:
+            assert "script-src 'self'" in policy
+    assert client.get('/topologies/attachment').headers['Content-Security-Policy'] == (
+        "sandbox; default-src 'none'")

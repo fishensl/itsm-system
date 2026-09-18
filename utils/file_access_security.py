@@ -11,7 +11,10 @@ from utils.session_security import credential_session_context
 
 def _is_application_resource(path):
     """Only trusted application endpoints may bypass document-specific guards."""
-    return (request.endpoint == 'vue_api.vue_spa' or
+    # The authenticated topology editor serves a fixed application HTML shell,
+    # not an uploaded document. Its send_from_directory response also carries
+    # Content-Disposition; do not sandbox it as a business attachment.
+    return (request.endpoint in ('vue_api.vue_spa', 'topology.topology_editor') or
             (request.endpoint == 'static' and
              not path.startswith(('/static/uploads/', '/uploads/'))))
 
