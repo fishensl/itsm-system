@@ -20,9 +20,10 @@
     </el-row>
 
     </div>
-    <div class="workbench-layout">
-      <main class="workbench-main">
-        <FieldWorkbench v-if="fieldUser.hasPerm('task:phase:record')" @effort-loaded="personalEffort = $event" />
+    <div class="workbench-layout" :class="{ 'without-field': !fieldUser.hasPerm('task:phase:record') }">
+      <div class="field-slot" v-if="fieldUser.hasPerm('task:phase:record')">
+        <FieldWorkbench @effort-loaded="personalEffort = $event" />
+      </div>
         <div v-if="data" class="planned-tasks">
         <el-card shadow="never" class="section-card">
           <template #header>
@@ -43,7 +44,6 @@
         </el-card>
 
         </div>
-      </main>
       <aside v-if="data" class="workbench-sidebar" aria-label="提醒与快捷入口">
         <!-- 即将到期授权 -->
         <el-card v-if="data?.expiring_devices?.length" shadow="never" class="section-card reminder-card">
@@ -74,7 +74,9 @@
             </el-tag>
           </div>
         </el-card>
-<el-card shadow="never" class="section-card shortcut-card">
+
+      </aside>
+      <el-card v-if="data" shadow="never" class="section-card shortcut-card">
           <template #header>
             <div class="section-header"><span>快捷入口</span></div>
           </template>
@@ -84,7 +86,6 @@
             </button>
           </div>
         </el-card>
-      </aside>
     </div>
     <div v-if="data">
     <!-- 最近巡检 + 设备类型分布（等高） -->
@@ -430,12 +431,19 @@ const go = (url: string) => {
   height: 260px;
   width: 100%;
 }
-.workbench-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); gap: 16px; align-items: start; }
-.workbench-main, .workbench-sidebar { min-width: 0; }
-.workbench-main :deep(.field-workbench) { margin-top: 0; }
-.workbench-sidebar .section-card { margin-top: 0; }
+.workbench-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); grid-template-areas: "field shortcuts" "planned reminders"; gap: 16px; align-items: start; }
+.field-slot { grid-area: field; min-width: 0; }
+.planned-tasks { grid-area: planned; min-width: 0; }
+.workbench-sidebar { grid-area: reminders; min-width: 0; }
+.shortcut-card { grid-area: shortcuts; min-width: 0; }
+.workbench-layout.without-field { grid-template-areas: "planned shortcuts" ". reminders"; }
+.workbench-layout :deep(.field-workbench), .workbench-layout .section-card { margin: 0; }
+.workbench-sidebar { display: grid; gap: 16px; }
 .reminder-card :deep(.el-card__body) { max-height: 320px; overflow-y: auto; }
-@media (max-width: 991px) { .workbench-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 991px) {
+  .workbench-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "field" "planned" "shortcuts" "reminders"; }
+  .workbench-layout.without-field { grid-template-areas: "planned" "shortcuts" "reminders"; }
+}
 .equal-scroll { max-height: 300px; overflow-y: auto; }
 .effort-values { display: flex; gap: 12px 32px; flex-wrap: wrap; }
 .effort-details { margin-top: 8px; color: var(--itsm-text-muted); font-size: 13px; }
