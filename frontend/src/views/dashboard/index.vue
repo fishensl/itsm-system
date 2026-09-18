@@ -1,11 +1,10 @@
 <template>
   <div class="page-container">
-    <FieldWorkbench v-if="fieldUser.hasPerm('task:phase:record')" />
     <el-alert v-if="loadError" :title="loadError" type="error" show-icon :closable="false" />
     <div v-else v-loading="loading">
     <!-- 统计卡（桌面一行 8 卡） -->
     <el-row :gutter="12" class="metric-row">
-      <el-col v-for="m in data?.metrics || []" :key="m.label" :xs="12" :sm="8" :lg="3">
+      <el-col v-for="m in data?.metrics || []" :key="m.label" :xs="12" :sm="6" :lg="3">
         <div class="metric-card" :class="{ 'metric-clickable': !!m.url }" @click="m.url && go(m.url)">
           <div class="metric-icon" :style="{ background: m.accent + '22', color: m.accent }">
             <el-icon :size="18"><component :is="m.icon" /></el-icon>
@@ -55,6 +54,14 @@
           </div>
         </el-card>
 
+      </el-col>
+    </el-row>
+    </div>
+
+    <FieldWorkbench v-if="fieldUser.hasPerm('task:phase:record')" @effort-loaded="personalEffort = $event" />
+
+    <div v-if="data">
+    <div class="reminder-grid">
         <!-- 即将到期授权 -->
         <el-card v-if="data?.expiring_devices?.length" shadow="never" class="section-card mt-3">
           <template #header>
@@ -84,8 +91,7 @@
             </el-tag>
           </div>
         </el-card>
-      </el-col>
-    </el-row>
+    </div>
 
     <!-- 最近巡检 + 设备类型分布（等高） -->
     <el-row :gutter="12" class="mt-3 equal-row">
@@ -116,11 +122,20 @@
       </el-col>
     </el-row>
     </div>
+    <el-card v-if="personalEffort" shadow="never" class="section-card effort-overview">
+      <template #header><div class="section-header"><span>{{ personalEffort.period }} 我的工时</span><el-button v-if="fieldUser.hasPerm('dashboard:reports')" link type="primary" @click="go('/app/worktime')">工时分析</el-button></div></template>
+      <div class="effort-values"><span>跨任务去重投入：<strong>{{ personalEffort.person_days ?? '待记录' }}</strong> 人天</span><span>分任务累计：<strong>{{ personalEffort.task_person_days ?? '待记录' }}</strong> 人天</span></div>
+      <details class="effort-details"><summary>统计口径与待核定记录</summary>
+        <p>仅含已结束的同日实施，扣除工单挂起；不含路程及旧任务估算。</p>
+        <p>未结束 {{ personalEffort.open_segments }} 段 · 跨日待核定 {{ personalEffort.pending_segments }} 段</p>
+        <p v-if="personalEffort.overlap_seconds">跨任务重叠 {{ Math.round(personalEffort.overlap_seconds / 60) }} 分钟，已去重，需核对记录。</p>
+      </details>
+    </el-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import FieldWorkbench from '@/components/FieldWorkbench.vue'
+import FieldWorkbench, { type Effort } from '@/components/FieldWorkbench.vue'
 import { useUserStore } from '@/stores/user'
 const fieldUser = useUserStore()
 import { ref, computed, onMounted, nextTick } from 'vue'
@@ -139,6 +154,7 @@ echarts.use([PieChart, TooltipComponent, LegendComponent, SVGRenderer])
 const OVERALL_TAG = OVERALL_STATUS_TAG
 const router = useRouter()
 const data = ref<DashboardData | null>(null)
+const personalEffort = ref<Effort | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const pieRef = ref<HTMLElement>()
@@ -249,6 +265,7 @@ const go = (url: string) => {
   justify-content: center;
   flex-shrink: 0;
 }
+.metric-body { min-width: 0; }
 .metric-value {
   font-size: 18px;
   font-weight: 700;
@@ -272,6 +289,7 @@ const go = (url: string) => {
 }
 .equal-col {
   display: flex;
+  min-width: 0;
 }
 .section-card {
   margin-bottom: 12px;
@@ -413,5 +431,18 @@ const go = (url: string) => {
 .type-pie {
   height: 260px;
   width: 100%;
+}
+.reminder-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; }
+.reminder-grid .section-card { margin-top: 0; }
+.equal-scroll { max-height: 300px; overflow-y: auto; }
+.effort-values { display: flex; gap: 12px 32px; flex-wrap: wrap; }
+.effort-details { margin-top: 8px; color: var(--itsm-text-muted); font-size: 13px; }
+.effort-details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+@media (max-width: 767px) {
+  .task-item { flex-wrap: wrap; min-height: 44px; }
+  .task-title { white-space: normal; overflow-wrap: anywhere; flex: 1; }
+  .task-sub { width: 100%; }
+  .expiring-item { flex-wrap: wrap; }
+  .quick-item { min-height: 44px; }
 }
 </style>
