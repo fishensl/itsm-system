@@ -1,5 +1,5 @@
 ﻿<template>
-  <div class="page-container">
+  <div ref="rackPage" class="page-container">
     <div class="page-header">
       <h2 class="page-title">机柜管理</h2>
       <div class="header-actions">
@@ -96,7 +96,7 @@
             </div>
 
             <!-- U 位图 + 设备表（左右布局） -->
-            <div class="rack-visual">
+            <div ref="rackVisual" class="rack-visual" :style="{ '--rack-view-height': `${rackViewHeight}px` }">
               <div class="rack-frame">
                 <div class="rack-frame-header" :style="{ background: detail.color }">{{ detail.name }}</div>
                 <div class="rack-side-switch">
@@ -106,7 +106,6 @@
                   </el-radio-group>
                 </div>
                 <RackDiagram ref="rackDiagram" :total-u="detail.total_u" :devices="detail.installs" :side="rackViewSide" :can-edit="user.hasPerm('device:edit')" @adjust="openAdjust" @empty="openInstall" @select="selectedInstallId = $event.id" />
-                <div class="rack-frame-hint text-muted">点击设备查看详情；有编辑权限时可调整位置或点击空位上架</div>
               </div>
 
               <div class="install-table-wrap">
@@ -247,7 +246,7 @@
 <script setup lang="ts">
 import RackDiagram from './RackDiagram.vue'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { inactiveDeviceColor } from '@/utils/deviceName'
 import { Plus, Refresh, Edit, Delete, Collection, InfoFilled } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
@@ -329,6 +328,29 @@ function onTreeClick(node: TreeNode) {
 
 // ==================== 内联详情 + U 位可视化 ====================
 const detail = ref<RackDetail | null>(null)
+const rackPage = ref<HTMLElement>()
+const rackVisual = ref<HTMLElement>()
+const rackViewHeight = ref(500)
+let rackResizeObserver: ResizeObserver | undefined
+function fitRackViewport() {
+  if (!rackVisual.value) return
+  // Desktop shares the remaining viewport; mobile keeps the whole cabinet in
+  // one screen while the device list follows in the normal document flow.
+  rackViewHeight.value = window.innerWidth < 992
+    ? Math.max(320, Math.floor(window.innerHeight * 0.75))
+    : Math.max(280, Math.floor(Math.min(window.innerHeight - 160,
+      window.innerHeight - rackVisual.value.getBoundingClientRect().top - 48)))
+}
+watch(() => detail.value?.id, async () => { await nextTick(); fitRackViewport() })
+onMounted(() => {
+  window.addEventListener('resize', fitRackViewport)
+  rackResizeObserver = new ResizeObserver(fitRackViewport)
+  if (rackPage.value) rackResizeObserver.observe(rackPage.value)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', fitRackViewport)
+  rackResizeObserver?.disconnect()
+})
 const rackViewSide = ref<'正面' | '背面'>('正面')
 const rackDiagram = ref<InstanceType<typeof RackDiagram>>()
 const selectedInstallId = ref<number | null>(null)
@@ -564,7 +586,7 @@ onMounted(() => {
 .rack-dot { background: var(--el-border-color); }
 .w-full { width: 100%; }
 .text-muted { color: var(--itsm-text-muted); font-size: 12px; margin-left: 8px; }
-.detail-card { min-height: 640px; }
+.detail-card { min-height: 0; }
 .detail-empty { display: flex; flex-direction: column; align-items: center;
   justify-content: center; min-height: 560px; gap: 8px; }
 .empty-icon { color: var(--el-border-color); }
@@ -589,9 +611,9 @@ onMounted(() => {
   gap: 3px; cursor: help; margin-left: auto; white-space: nowrap; }
 
 /* U 位图 + 设备表左右布局 */
-.rack-visual { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.rack-visual { display: flex; gap: 12px; align-items: stretch; height: var(--rack-view-height, 500px); }
 .rack-frame { width: 230px; flex-shrink: 0; border: 1px solid var(--itsm-border);
-  border-radius: 8px; padding: 6px; }
+  border-radius: 8px; padding: 6px; display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; }
 .rack-frame-header { color: var(--itsm-text-inverse); text-align: center; font-size: 12px; padding: 3px 0;
   border-radius: 4px 4px 0 0; }
 .rack-side-switch { display: flex; justify-content: center; padding-top: 5px; }
@@ -606,7 +628,13 @@ onMounted(() => {
 .u-row .u-content { flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .u-sub { margin-left: 6px; opacity: 0.85; }
 .rack-frame-hint { text-align: center; font-size: var(--itsm-font-xs); padding-top: 3px; }
-.install-table-wrap { flex: 1; min-width: 420px; overflow-x: auto; }
+.install-table-wrap { flex: 1; min-width: 0; overflow: auto; }
+
+@media (max-width: 991px) {
+  .rack-visual { height: auto; flex-direction: column; }
+  .rack-frame { width: 100%; height: var(--rack-view-height, 500px); }
+  .rack-tree { max-height: 180px; }
+}
 
 /* S7-6 窄屏：U 位图占满宽，设备表不强制最小宽（横向滚动） */
 @media (max-width: 767px) {
