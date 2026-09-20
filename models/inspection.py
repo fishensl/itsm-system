@@ -253,6 +253,8 @@ class InspectionTask(db.Model):
     # v3 新增：派发 + 来源追踪
     contract_id = db.Column(db.Integer, db.ForeignKey('contracts.id'), nullable=True, index=True)  # 来源合同
     source = db.Column(db.String(32), default='手动')          # 手动/合同自动生成
+    # Internal immutable generation identity; independent of editable dates/title.
+    auto_generation_key = db.Column(db.String(128), nullable=True, unique=True)
     assigned_to_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)  # 被派发的运维人员
     dispatched_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)          # 派发人（主管）
     dispatched_at = db.Column(db.DateTime, nullable=True)

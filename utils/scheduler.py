@@ -18,6 +18,7 @@ from apscheduler.triggers.cron import CronTrigger
 log = logging.getLogger('itsm.scheduler')
 
 _scheduler = None
+_lock_handle = None
 
 
 def _daily_job():
@@ -183,25 +184,31 @@ def run_scheduled_backup(now=None):
 
 
 def _acquire_lock():
-    """PID 锁文件：返回持有锁时删除用路径，未抢到返回 None"""
+    """Use an OS advisory lock; read-then-write PID files race under Gunicorn."""
+    global _lock_handle
+    if _lock_handle is not None:
+        return None
     base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     lock_path = os.path.join(base, 'instance', 'scheduler.lock')
+    handle = None
     try:
-        with open(lock_path, 'r') as f:
-            old_pid = int(f.read().strip())
-        if old_pid > 0 and old_pid != os.getpid():
-            try:
-                os.kill(old_pid, 0)
-                return None  # 已有存活实例持有锁
-            except OSError:
-                pass  # 原进程已退出，可抢占
-    except (FileNotFoundError, ValueError):
-        pass
-    try:
-        with open(lock_path, 'w') as f:
-            f.write(str(os.getpid()))
+        handle = open(lock_path, 'a+')
+        if os.name == 'nt':
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(os.getpid()))
+        handle.flush()
+        _lock_handle = handle
         return lock_path
-    except OSError:
+    except (OSError, ImportError):
+        if handle:
+            handle.close()
         return None
 
 
@@ -221,7 +228,7 @@ def start_scheduler(app):
         return None
     # 生产：多 worker / 多进程场景由 PID 锁保证单实例
     lock_path = _acquire_lock()
-    if lock_path is None and not app.debug:
+    if lock_path is None:
         return None
     s = BackgroundScheduler(timezone='Asia/Shanghai')
     s.add_job(lambda: _run_daily_job(app),
@@ -231,9 +238,11 @@ def start_scheduler(app):
     _scheduler = s
 
     def _release():
+        global _lock_handle
         try:
-            if lock_path and os.path.exists(lock_path):
-                os.remove(lock_path)
+            if _lock_handle:
+                _lock_handle.close()
+                _lock_handle = None
         except OSError:
             pass
 

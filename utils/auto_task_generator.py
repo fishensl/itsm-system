@@ -56,10 +56,21 @@ def generate_contract_tasks(contract_id=None, to_date=None, dry_run=False):
     if contract_id:
         query = query.filter(Contract.id == contract_id)
 
-    contracts = query.all()
+    contracts = query.order_by(Contract.customer_id, Contract.id).all()
     generated = []
 
     for contract in contracts:
+        if not dry_run:
+            customer = (Customer.query.filter_by(id=contract.customer_id)
+                        .populate_existing().with_for_update().first())
+            contract = (Contract.query.filter_by(id=contract.id)
+                        .populate_existing().with_for_update().first())
+            if (not customer.auto_inspection_tasks or not contract.auto_generate_tasks or
+                    contract.status not in (CONTRACT_ACTIVE, CONTRACT_SIGNED) or
+                    (customer.contract_end_date and customer.contract_end_date < date.today()) or
+                    (contract.end_date and contract.end_date < date.today())):
+                db.session.commit()
+                continue
         # 模板解析：优先新任务模板 task_template_id，回退旧 inspection_template_id（迁移期兼容）
         template_name = None
         new_template_id = None
@@ -110,11 +121,17 @@ def generate_contract_tasks(contract_id=None, to_date=None, dry_run=False):
                 task_end = contract.end_date
 
             # 检查是否已存在此期间的任务（防重复）
+            generation_key = f'contract:{contract.id}:{months}:{cursor.isoformat()}'
             existing = InspectionTask.query.filter(
                 InspectionTask.contract_id == contract.id,
                 InspectionTask.source == '合同自动生成',
-                InspectionTask.planned_start == cursor,
+                db.or_(InspectionTask.auto_generation_key == generation_key,
+                       db.and_(InspectionTask.auto_generation_key.is_(None),
+                               InspectionTask.planned_start == cursor)),
             ).first()
+
+            if existing and not dry_run:
+                existing.auto_generation_key = generation_key
 
             if not existing:
                 task_title = f"{contract.title or contract.number} - {template_name} ({cursor.strftime('%Y-%m')})"
@@ -145,6 +162,7 @@ def generate_contract_tasks(contract_id=None, to_date=None, dry_run=False):
                         created_by='系统自动生成',
                         contract_id=contract.id,
                         source='合同自动生成',
+                        auto_generation_key=generation_key,
                         template_category='巡检',
                         remark=f'根据合同 {contract.number or contract.id} 自动生成，巡检频率：{frequency}',
                     )

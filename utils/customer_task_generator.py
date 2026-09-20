@@ -7,7 +7,7 @@ Customer.inspection_frequency 字段，在新增客户时一次性生成本年�
 策略：
   - 触发：blueprints.customer.customer_add() 创建客户后立即调用 generate_for_customer(c.id)
   - 范围：从当年 1/1 到 12/31，按频率步进；已过期期次也补齐（回填历史，幂等）
-  - 防重：(customer_id, source, planned_start) 已存在则跳过
+  - 防重：稳定期次键 + 客户行锁 + 唯一索引；兼容同范围历史导入/手动任务
   - 产物：source='客户频率自动'、template_category='巡检'、status='待执行'、未指派
 
 复用 utils.auto_task_generator 的 _get_frequency_delta / _add_months。
@@ -25,6 +25,54 @@ SOURCE_TAG = '客户频率自动'
 
 # 季度阿拉伯数字 → 中文，用于标题「第二季度」而非「第2季度」
 QUARTER_CN = {1: '一', 2: '二', 3: '三', 4: '四'}
+
+
+def _normalize_period_title(title):
+    """Only normalize known quarter wording, never fuzzy-match customer names."""
+    import re
+    value = re.sub(r'\s+', '', title or '')
+    value = re.sub(r'年(?:第)?([一二三四1-4])季度',
+                   lambda m: '年第' + {'一': '1', '二': '2', '三': '3', '四': '4'}.get(m[1], m[1]) + '季度', value)
+    return value
+
+
+def _period_key(customer_id, start, months):
+    return f'customer:{customer_id}:{months}:{start.isoformat()}'
+
+
+def _existing_periods(customer, year_start, year_end, months):
+    """Preserve period identity across changed dates/titles and all statuses.
+
+    Imported/manual tasks are reused only for the same exact customer-period
+    title and general inspection scope; separate contracts/emergency work stay
+    independent. Legacy auto tasks can also match an exact original start.
+    """
+    if not months:
+        return set()
+    tasks = (InspectionTask.query.filter(
+        InspectionTask.customer_id == customer.id,
+        InspectionTask.contract_id.is_(None),
+        InspectionTask.task_type == '计划',
+        InspectionTask.template_category == '巡检',
+    ).order_by(InspectionTask.id).all())
+    found = set()
+    cursor = year_start
+    while cursor <= year_end:
+        key = _period_key(customer.id, cursor, months)
+        expected = _normalize_period_title(
+            f'{customer.name}{cursor.year}年{_period_label(cursor, months)}巡检')
+        matches = [t for t in tasks if t.auto_generation_key == key]
+        if not matches:
+            matches = [t for t in tasks if not t.auto_generation_key and (
+                _normalize_period_title(t.title) == expected or
+                (t.source == SOURCE_TAG and t.planned_start == cursor))]
+        if matches:
+            # A single representative reserves the period, even where legacy
+            # duplicates coexist. Do not delete or rewrite their business data.
+            matches[0].auto_generation_key = key
+            found.add((customer.id, cursor))
+        cursor = _add_months(cursor, months)
+    return found
 
 
 def _period_label(d, months):
@@ -69,6 +117,7 @@ def _generate_for_customer_in_session(c, today, year_start, year_end, existing):
                 task_type='计划',
                 status=TASK_PENDING,
                 customer_id=c.id,
+                auto_generation_key=_period_key(c.id, cursor, months),
                 planned_start=cursor,
                 planned_end=task_end,
                 priority='中',
@@ -93,16 +142,13 @@ def generate_for_customer(customer_id, today=None):
     today = today or date.today()
     year_start = date(today.year, 1, 1)
     year_end = date(today.year, 12, 31)
-    c = Customer.query.get(customer_id)
-    if not c or not c.inspection_frequency:
+    c = (Customer.query.filter_by(id=customer_id).populate_existing()
+         .with_for_update().first())
+    if not c or not c.inspection_frequency or not c.auto_inspection_tasks:
+        db.session.commit()
         return 0
-    existing = {(t.customer_id, t.planned_start) for t in
-                InspectionTask.query
-                .filter(InspectionTask.source == SOURCE_TAG,
-                        InspectionTask.customer_id == c.id,
-                        InspectionTask.planned_start >= year_start,
-                        InspectionTask.planned_start <= year_end)
-                .all()}
+    existing = _existing_periods(c, year_start, year_end,
+                                 _get_frequency_delta(c.inspection_frequency))
     created = _generate_for_customer_in_session(c, today, year_start, year_end, existing)
     try:
         db.session.commit()
@@ -125,20 +171,19 @@ def generate_for_all_customers(today=None):
     customers = (Customer.query
                  .filter(Customer.inspection_frequency.isnot(None),
                          Customer.inspection_frequency != '')
-                 .all())
+                 .order_by(Customer.id).all())
     if not customers:
         return 0
 
-    # 一次性预取本年所有客户频率自动任务，避免 N+1 循环查询
-    existing = {(t.customer_id, t.planned_start) for t in
-                InspectionTask.query
-                .filter(InspectionTask.source == SOURCE_TAG,
-                        InspectionTask.planned_start >= year_start,
-                        InspectionTask.planned_start <= year_end)
-                .all()}
-
     created = 0
     for c in customers:
+        # Serialize generators for the same customer inside the transaction;
+        # this closes the check-then-insert race between workers.
+        c = Customer.query.filter_by(id=c.id).populate_existing().with_for_update().first()
+        if not c.auto_inspection_tasks:
+            continue
+        existing = _existing_periods(c, year_start, year_end,
+                                     _get_frequency_delta(c.inspection_frequency))
         created += _generate_for_customer_in_session(c, today, year_start, year_end, existing)
 
     try:
