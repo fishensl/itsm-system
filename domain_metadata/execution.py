@@ -7,6 +7,11 @@ EXECUTION_PHASES = (
     ('return', 'returned_at', '返程结束'),
 )
 
+EXECUTION_ACTIONS = dict(depart='出发打卡', arrive='到达现场', start='开始实施',
+                         field_end='现场结束', **{'return': '返程结束'})
+EXECUTION_STAGES = dict(depart='待出发', arrive='去程中', start='待实施',
+                        field_end='实施中', **{'return': '待返程结束'})
+
 PERSONAL_EFFORT_FIELDS = {
     'person_days': '个人跨任务去重人天',
     'task_person_days': '本人分任务累计人天',

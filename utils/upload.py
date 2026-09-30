@@ -54,9 +54,24 @@ def validate_upload(f, allowed_ext, max_size_mb=20):
     if size > max_size_mb * 1024 * 1024:
         return False, f'文件过大（{size//1024}KB > {max_size_mb}MB）', None
 
-    from utils.upload_content import inspect_content, UnsafeUpload
+    from utils.upload_content import inspect_content, detach_report_template, UnsafeUpload
     try:
-        inspect_content(f, ext, min(max_size_mb * 4, 1024) * 1024 * 1024)
+        budget = min(max_size_mb * 4, 1024) * 1024 * 1024
+        if ext == '.docx':
+            normalized = detach_report_template(f, budget)
+            if normalized is not None:
+                if normalized.getbuffer().nbytes > max_size_mb * 1024 * 1024:
+                    normalized.close()
+                    return False, '移除模板关联后的文件超过上传大小限制', None
+                old_stream = f.stream
+                f.stream = normalized
+                old_stream.close()
+                f.safety_notes = ['已移除 Word 外部模板关联，保留文档正文、样式和内嵌图片']
+                from flask import current_app, has_app_context
+                if has_app_context():
+                    current_app.logger.info('报告上传：已移除外部模板关联；文件名=%s', safe_name)
+        else:
+            inspect_content(f, ext, budget)
     except UnsafeUpload as exc:
         return False, str(exc), None
 

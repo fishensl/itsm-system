@@ -48,6 +48,7 @@ export interface Inspection {
   task_deadline_period: string
   task_actual_start: string
   task_actual_end: string
+  task_implementation_ended_at?: string
   task_actual_duration: string
   task_actual_effort: number | null
   task_departed_at: string

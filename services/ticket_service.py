@@ -165,7 +165,10 @@ def create_ticket(data, current_user_name):
 @transaction
 def update_ticket(ticket_id, data, current_user_name):
     """更新工单基本信息（不影响状态机）"""
-    t = Ticket.query.get_or_404(ticket_id)
+    t = Ticket.query.filter_by(id=ticket_id).populate_existing().with_for_update().first_or_404()
+    if data.get('assigned_to', t.assigned_to) != t.assigned_to or (data.get('customer_id') and int(data['customer_id']) != t.customer_id):
+        from services.execution_service import require_reassignment_closed
+        require_reassignment_closed('ticket', t.id)
     title = (data.get('title') or '').strip()
     if not title:
         raise ServiceError('工单标题不能为空')
@@ -217,7 +220,9 @@ def _transition(ticket, target_state, current_user_name, remark=''):
 @transaction
 def assign_ticket(ticket_id, assignee, current_user_name, remark='', visit_at=None):
     """派单"""
-    t = Ticket.query.get_or_404(ticket_id)
+    t = Ticket.query.filter_by(id=ticket_id).populate_existing().with_for_update().first_or_404()
+    from services.execution_service import require_reassignment_closed
+    require_reassignment_closed('ticket', t.id)
     if not assignee:
         raise ServiceError('请填写指派处理人')
     t.assigned_to = assignee
@@ -236,14 +241,16 @@ def accept_ticket(ticket_id, current_user_name, remark=''):
     return accept_ticket_in_transaction(t, current_user_name, remark)
 
 
-def accept_ticket_in_transaction(t, current_user_name, remark='', now=None):
+def accept_ticket_in_transaction(t, current_user_name, remark='', now=None, start_implementation=True):
     """Shared transition for the existing accept action and personal workbench start."""
     now = now or datetime.utcnow()
     t.accepted_at = now
-    t.started_at = now
+    if start_implementation:
+        t.started_at = now
     old = _transition(t, TICKET_PROCESSING, current_user_name, remark or '已接单，开始处理')
-    record_ticket_event(t, 'start', current_user_name, old, TICKET_PROCESSING,
-                        occurred_at=now, idempotent=True)
+    if start_implementation:
+        record_ticket_event(t, 'start', current_user_name, old, TICKET_PROCESSING,
+                            occurred_at=now, idempotent=True)
     return t
 
 
@@ -348,7 +355,9 @@ def accept_check_ticket(ticket_id, current_user_name, remark='', approved=True):
 @transaction
 def unassign_ticket(ticket_id, current_user_name, remark=''):
     """撤回重派：已派单/已接单 → 待派单（清空处理人，重新调度）"""
-    t = Ticket.query.get_or_404(ticket_id)
+    t = Ticket.query.filter_by(id=ticket_id).populate_existing().with_for_update().first_or_404()
+    from services.execution_service import require_reassignment_closed
+    require_reassignment_closed('ticket', t.id)
     t.assigned_to = ''
     t.assigned_by = ''
     t.assigned_at = None

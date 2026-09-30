@@ -92,7 +92,7 @@
       <span>已选 {{ selectedIds.length }} 项</span>
       <el-select v-model="batchStatus" placeholder="批量改状态" size="small" style="width: 140px"
         @change="runBatch('status', batchStatus)">
-        <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.RUNNING, TASK_STATUS.CANCELLED]" :key="s" :label="s" :value="s" />
+        <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.CANCELLED]" :key="s" :label="s" :value="s" />
       </el-select>
       <el-select v-model="batchAssignee" placeholder="批量指派" clearable filterable size="small" style="width: 160px"
         @change="runBatch('assign', batchAssignee)">
@@ -141,7 +141,7 @@
                 <el-select v-model="inlineForm.status" size="small" class="ie-select"
                   :disabled="t.status === TASK_STATUS.REVIEWING || t.status === TASK_STATUS.RETURNED || t.status === TASK_STATUS.CONTRACT_REVIEW"
                   :placeholder="t.status === TASK_STATUS.CONTRACT_REVIEW ? '合同审批中' : t.status === TASK_STATUS.REVIEWING ? '待审核中' : '状态'">
-                  <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.RUNNING, TASK_STATUS.DONE, TASK_STATUS.CANCELLED]"
+                  <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.DONE, TASK_STATUS.CANCELLED]"
                     :key="s" :label="s" :value="s" :disabled="s === TASK_STATUS.DONE" />
                 </el-select>
               </template>
@@ -196,11 +196,12 @@
               </div>
               <span v-if="t.actual_start" class="task-period-label">实施时效</span>
               <span v-if="t.actual_start">开始：{{ t.actual_start }}</span>
-              <span v-if="t.actual_start">结束：{{ t.actual_end || (t.status === TASK_STATUS.RUNNING ? '执行中' : '未记录实施结束') }}</span>
+              <span v-if="t.actual_start">现场结束：{{ t.implementation_ended_at || '未记录' }} · 首次提交：{{ t.first_submitted_at || '未提交' }}</span>
               <span v-if="t.actual_start" class="task-timing-total">
                 实施耗时：{{ t.actual_duration_text || '-' }} · {{ t.actual_effort ?? 0 }} 人天
               </span>
-              <TaskTimeline :task="t" @changed="reload" />
+              <ExecutionClock v-if="t.execution" :execution="t.execution" kind="task" :entity-id="t.id" @changed="reload" />
+              <TaskTimeline v-if="t.execution?.source !== 'personal'" :task="t" @changed="reload" />
             </div>
             <div v-if="expandedId === t.id && t.status === TASK_STATUS.CONTRACT_REVIEW" class="contract-review-box">
               <span>例外原因：{{ t.contract_exception_reason || '-' }}</span>
@@ -266,7 +267,7 @@
                 <el-select v-model="inlineForm.status" size="small" class="ie-select"
                   :disabled="t.status === TASK_STATUS.REVIEWING || t.status === TASK_STATUS.RETURNED || t.status === TASK_STATUS.CONTRACT_REVIEW"
                   :placeholder="t.status === TASK_STATUS.CONTRACT_REVIEW ? '合同审批中' : t.status === TASK_STATUS.REVIEWING ? '待审核中' : '状态'">
-                  <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.RUNNING, TASK_STATUS.DONE, TASK_STATUS.CANCELLED]"
+                  <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.DONE, TASK_STATUS.CANCELLED]"
                     :key="s" :label="s" :value="s" :disabled="s === TASK_STATUS.DONE" />
                 </el-select>
               </template>
@@ -321,11 +322,12 @@
               </div>
               <span v-if="t.actual_start" class="task-period-label">实施时效</span>
               <span v-if="t.actual_start">开始：{{ t.actual_start }}</span>
-              <span v-if="t.actual_start">结束：{{ t.actual_end || (t.status === TASK_STATUS.RUNNING ? '执行中' : '未记录实施结束') }}</span>
+              <span v-if="t.actual_start">现场结束：{{ t.implementation_ended_at || '未记录' }} · 首次提交：{{ t.first_submitted_at || '未提交' }}</span>
               <span v-if="t.actual_start" class="task-timing-total">
                 实施耗时：{{ t.actual_duration_text || '-' }} · {{ t.actual_effort ?? 0 }} 人天
               </span>
-              <TaskTimeline :task="t" @changed="reload" />
+              <ExecutionClock v-if="t.execution" :execution="t.execution" kind="task" :entity-id="t.id" @changed="reload" />
+              <TaskTimeline v-if="t.execution?.source !== 'personal'" :task="t" @changed="reload" />
             </div>
             <div v-if="expandedId === t.id && t.status === TASK_STATUS.CONTRACT_REVIEW" class="contract-review-box">
               <span>例外原因：{{ t.contract_exception_reason || '-' }}</span>
@@ -636,6 +638,7 @@ import {
 } from '@/utils/workCalendar'
 import { orderEngineersForSelf } from './engineerOrder'
 import TaskTimeline from './TaskTimeline.vue'
+import ExecutionClock from '@/components/ExecutionClock.vue'
 import VersionTimeline from '@/components/VersionTimeline.vue'
 import { fetchTaskMaterialDraft, removeTaskDraftFile, fetchTaskContributions, adoptTaskContribution, type TaskContribution, type TaskMaterialDraftInfo } from '@/api/inspections'
 

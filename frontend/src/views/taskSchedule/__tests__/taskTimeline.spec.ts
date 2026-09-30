@@ -83,13 +83,11 @@ describe('TaskTimeline', () => {
     expect(wrapper.text()).toContain('待补阶段：出发、到达现场、现场结束、返程结束')
   })
 
-  it('“现在”按钮提交打点并通知父级刷新', async () => {
-    punchMock.mockResolvedValue({} as never)
+  it('历史时间线只保留受控补录，正常打卡使用共用打卡组件', () => {
     const wrapper = mountTimeline(makeTask())
-    await buttonOf(wrapper, 0, '现在')!.trigger('click')
-    await flushPromises()
-    expect(punchMock).toHaveBeenCalledWith(9, { phase: 'depart' })
-    expect(wrapper.emitted('changed')).toHaveLength(1)
+    expect(wrapper.findAll('button').some(button => button.text() === '现在')).toBe(false)
+    expect(buttonOf(wrapper, 0, '补录')).toBeDefined()
+    expect(punchMock).not.toHaveBeenCalled()
   })
 
   it('已记录节点可修改时间后再提交', async () => {
@@ -114,10 +112,13 @@ describe('TaskTimeline', () => {
     expect(wrapper.text()).toContain('未记录')
   })
 
-  it('打点失败时提示错误且不触发刷新', async () => {
+  it('补录失败时提示错误且不触发刷新', async () => {
     punchMock.mockRejectedValue(new Error('阶段时间顺序不正确'))
     const wrapper = mountTimeline(makeTask())
-    await buttonOf(wrapper, 0, '现在')!.trigger('click')
+    await buttonOf(wrapper, 0, '补录')!.trigger('click')
+    await wrapper.find('.picker-stub').setValue('2026-09-10T10:00')
+    await wrapper.find('.reason-stub').setValue('核对出发记录')
+    await buttonOf(wrapper, 0, '确定')!.trigger('click')
     await flushPromises()
     expect(wrapper.emitted('changed')).toBeUndefined()
     expect(useUiStore().toasts.some(

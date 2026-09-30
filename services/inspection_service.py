@@ -265,7 +265,7 @@ def _sync_task_to_reviewing(i, current_user_id=None):
     if task.status in (TASK_RUNNING, TASK_RETURNED):
         apply_task_status(task, TASK_REVIEWING)
     elif task.status == TASK_PENDING:
-        apply_task_status(task, TASK_RUNNING)
+        apply_task_status(task, TASK_RUNNING, record_start=True)
         apply_task_status(task, TASK_REVIEWING)
     return task
 
@@ -764,11 +764,11 @@ def _generate_report_for_inspection(inspection):
 
 @transaction
 def delete_inspection(inspection_id):
-    """删除巡检记录；关联任务仍「待审核」且无其他待审核记录时任务回「执行中」。"""
+    """删除巡检记录后补交材料，不重新启动实施计时。"""
     from models import SubmissionVersion
     i = Inspection.query.get_or_404(inspection_id)
     task = _task_from_inspection(i)
     if task and task.status == TASK_REVIEWING:
-        apply_task_status(task, TASK_RUNNING)
+        apply_task_status(task, TASK_RETURNED, allow_review_return=True)
     SubmissionVersion.query.filter_by(entity_type='inspection', entity_id=i.id).delete()
     db.session.delete(i)

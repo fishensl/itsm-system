@@ -13,7 +13,7 @@ def seed(app, assigned=True):
         db.session.add(customer)
         db.session.flush()
         task = InspectionTask(title='工作台巡检', customer_id=customer.id,
-                              status=TASK_SCHEDULED,
+                              status=TASK_SCHEDULED, scheduled_start=datetime(2026, 9, 18).date(), scheduled_end=datetime(2026, 9, 18).date(),
                               assigned_to_user_id=user.id if assigned else None)
         db.session.add(task)
         db.session.commit()
@@ -58,15 +58,17 @@ def test_nonparticipant_cannot_punch_or_find_task(app, op_client):
 
 def test_assigned_repeat_and_stale_phase_do_not_advance(app, op_client, monkeypatch):
     task_id = seed(app)
-    monkeypatch.setattr('services.task_field_service.local_now', lambda: datetime(2026, 9, 18, 8))
-    first = punch(op_client, task_id, 'depart')
-    assert first.status_code == 200
-    assert first.json['data']['next_action'] == 'arrive'
-    monkeypatch.setattr('services.task_field_service.local_now', lambda: datetime(2026, 9, 18, 9))
-    assert punch(op_client, task_id, 'depart').json['data']['departed_at'] == '2026-09-18 08:00'
-    assert punch(op_client, task_id, 'return').status_code == 409
     with app.app_context():
-        assert db.session.get(InspectionTask, task_id).arrived_at is None
+        task = db.session.get(InspectionTask, task_id)
+        task.status, task.actual_start = TASK_RUNNING, datetime(2026, 9, 18, 9)
+        db.session.commit()
+    monkeypatch.setattr('services.task_field_service.local_now', lambda: datetime(2026, 9, 18, 12))
+    first = punch(op_client, task_id, 'field_end')
+    assert first.status_code == 200
+    assert punch(op_client, task_id, 'field_end').json['data']['field_ended_at'] == '2026-09-18 12:00'
+    assert punch(op_client, task_id, 'depart').status_code == 409
+    with app.app_context():
+        assert db.session.get(InspectionTask, task_id).departed_at is None
         assert AuditLog.query.filter_by(action='task:phase').count() == 1
 
 
@@ -78,17 +80,17 @@ def test_assigned_cannot_rewrite_history(app, op_client):
 def test_phase_events_are_atomic_append_only_and_scoped(app, op_client, admin_client, monkeypatch):
     from models import TaskPhaseEvent
     task_id = seed(app)
-    monkeypatch.setattr('services.task_field_service.local_now', lambda: datetime(2026, 9, 18, 8))
-    assert punch(op_client, task_id, 'depart').status_code == 200
-    assert punch(op_client, task_id, 'depart').status_code == 200
-    assert punch(admin_client, task_id, 'depart', occurred_at='2026-09-18T07:30',
-                 expected_version=1, reason='补正出发时间').status_code == 200
-    assert punch(admin_client, task_id, 'depart', occurred_at='2026-09-19T07:30',
-                 expected_version=2, reason='未来时间').status_code == 400
+    with app.app_context():
+        task = db.session.get(InspectionTask, task_id)
+        task.status, task.actual_start = TASK_RUNNING, datetime(2026, 9, 18, 9)
+        db.session.commit()
+    monkeypatch.setattr('services.task_field_service.local_now', lambda: datetime(2026, 9, 18, 12))
+    assert punch(op_client, task_id, 'field_end').status_code == 200
+    assert punch(op_client, task_id, 'field_end').status_code == 200
+    assert punch(admin_client, task_id, 'field_end', occurred_at='2026-09-18T11:30', expected_version=1, reason='依据现场记录更正结束时间').status_code == 200
+    assert punch(admin_client, task_id, 'field_end', occurred_at='2026-09-19T07:30', expected_version=2, reason='未来时间').status_code == 400
     data = op_client.get(f'/api/task-schedule/{task_id}/phase-history').json['data']
-    assert data['total'] == 2
-    assert data['items'][0]['reason'] == '补正出发时间'
-    assert data['items'][0]['previous_at'] == '2026-09-18T08:00:00'
+    assert data['total'] == 2 and data['items'][0]['previous_at'] == '2026-09-18T12:00:00'
     assert data['items'][0]['supersedes_id'] == data['items'][1]['id']
     with app.app_context():
         assert TaskPhaseEvent.query.count() == 2
@@ -105,12 +107,15 @@ def test_field_permission_does_not_require_scheduler_access(app, op_client):
         db.session.commit()
     assert op_client.get('/api/task-schedule').status_code == 403
     assert op_client.get('/api/dashboard/field-tasks').status_code == 200
-    assert punch(op_client, task_id, 'depart').status_code == 200
+    assert op_client.post(f'/api/task-schedule/{task_id}/execution', json=dict(phase='depart', segment_id=0, expected_version=0, request_key='permission-test')).status_code == 200
 
 
 def test_future_correction_rolls_back_and_has_no_audit(app, admin_client):
     task_id = seed(app)
-    assert punch(admin_client, task_id, 'depart', occurred_at='2099-01-01T08:00').status_code == 400
+    with app.app_context():
+        db.session.get(InspectionTask, task_id).status = TASK_RUNNING
+        db.session.commit()
+    assert punch(admin_client, task_id, 'depart', occurred_at='2099-01-01T08:00', reason='按原始记录补录').status_code == 400
     with app.app_context():
         assert db.session.get(InspectionTask, task_id).departed_at is None
         assert AuditLog.query.filter_by(action='task:phase').count() == 0
@@ -146,26 +151,21 @@ def test_old_running_task_never_fabricates_departure(app, op_client):
 
 
 def test_five_phases_in_workbench(app, op_client, monkeypatch):
+    from models import ExecutionSegment, ExecutionPhaseEvent
     task_id = seed(app)
-    notices = []
-    monkeypatch.setattr('utils.wecom_notify.notify_task_status_changed', lambda task, old, *args: notices.append((task.id, old)))
-    with app.app_context():
-        task = db.session.get(InspectionTask, task_id)
-        task.scheduled_start = datetime(2026, 9, 18).date()
-        task.scheduled_end = datetime(2026, 9, 18).date()
-        db.session.commit()
-    for hour, phase in [(8, 'depart'), (9, 'arrive'), (10, 'start'), (16, 'field_end'), (17, 'return')]:
-        monkeypatch.setattr('services.task_field_service.local_now', lambda h=hour: datetime(2026, 9, 18, h))
-        response = punch(op_client, task_id, phase)
+    for hour, phase in [(0, 'depart'), (1, 'arrive'), (2, 'start'), (8, 'field_end'), (9, 'return')]:
+        monkeypatch.setattr('services.execution_service.utc_now', lambda h=hour: datetime(2026, 9, 18, h))
+        row = op_client.get('/api/dashboard/field-tasks').json['data']['items'][0]
+        state = row['execution']
+        assert state['next_action'] == phase
+        response = op_client.post(f'/api/task-schedule/{task_id}/execution', json=dict(phase=phase, segment_id=state['id'], expected_version=state['version'], request_key='full-chain-'+phase))
         assert response.status_code == 200, response.json
-        if phase == 'start':
-            assert punch(op_client, task_id, phase).status_code == 200
-    assert notices == [(task_id, TASK_SCHEDULED)]
     with app.app_context():
         task = db.session.get(InspectionTask, task_id)
         assert task.actual_start == datetime(2026, 9, 18, 10)
-        assert task.returned_at == datetime(2026, 9, 18, 17)
-        assert AuditLog.query.filter_by(action='task:phase').count() == 5
+        assert task.actual_end is None
+        assert ExecutionSegment.query.one().returned_at == datetime(2026, 9, 18, 9)
+        assert ExecutionPhaseEvent.query.count() == 5
 
 
 def test_remote_mode_skips_travel_without_inventing_times(app, op_client):
@@ -184,17 +184,23 @@ def test_remote_mode_skips_travel_without_inventing_times(app, op_client):
 
 def test_stale_version_cannot_advance_current_phase(app, op_client):
     task_id = seed(app)
-    first = punch(op_client, task_id, 'depart', expected_version=0)
+    url = f'/api/task-schedule/{task_id}/execution'
+    body = dict(phase='depart', segment_id=0, expected_version=0, request_key='first-departure')
+    first = op_client.post(url, json=body)
     assert first.status_code == 200
-    assert first.json['data']['phase_version'] == 1
-    assert punch(op_client, task_id, 'arrive', expected_version=0).status_code == 409
-    assert punch(op_client, task_id, 'arrive', expected_version=1).status_code == 200
-    assert punch(op_client, task_id, 'depart', expected_version=0).status_code == 200
+    state = first.json['data']
+    next_body = dict(phase='arrive', segment_id=state['id'], expected_version=0, request_key='arrival-version')
+    assert op_client.post(url, json=next_body).status_code == 409
+    assert op_client.post(url, json={**next_body, 'expected_version': 1}).status_code == 200
+    assert op_client.post(url, json=body).json['data']['version'] == 2
 
 
 def test_work_mode_cannot_hide_existing_travel(app, op_client):
     task_id = seed(app)
-    assert punch(op_client, task_id, 'depart').status_code == 200
+    with app.app_context():
+        db.session.get(InspectionTask, task_id).departed_at = datetime(2026, 9, 18, 8)
+        db.session.get(InspectionTask, task_id).phase_version = 1
+        db.session.commit()
     response = op_client.put(f'/api/task-schedule/{task_id}/work-mode', json={
         'work_mode': 'resident', 'reason': '驻场', 'expected_version': 1})
     assert response.status_code == 400

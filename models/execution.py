@@ -13,6 +13,8 @@ class ExecutionSegment(db.Model):
     visit_no = db.Column(db.Integer, nullable=False)
     work_mode = db.Column(db.String(16), nullable=False)
     reason = db.Column(db.String(500), nullable=False, default='')
+    # Captured only when the first personal visit follows a closed legacy task.
+    legacy_timing_json = db.Column(db.Text, nullable=False, default='{}', server_default='{}')
     version = db.Column(db.Integer, nullable=False, default=0)
     # All new timestamps are UTC naive. Existing task timestamps remain Beijing.
     departed_at = db.Column(db.DateTime)
@@ -36,6 +38,10 @@ class ExecutionPhaseEvent(db.Model):
     actor_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     phase = db.Column(db.String(24), nullable=False)
     occurred_at = db.Column(db.DateTime, nullable=False)
+    recorded_at = db.Column(db.DateTime)
+    previous_at = db.Column(db.DateTime)
+    source = db.Column(db.String(16), nullable=False, default='clock', server_default='clock')
+    reason = db.Column(db.String(500), nullable=False, default='', server_default='')
     request_key = db.Column(db.String(64), nullable=False)
     version = db.Column(db.Integer, nullable=False)
     __table_args__ = (

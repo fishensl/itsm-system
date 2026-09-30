@@ -111,3 +111,67 @@ def test_rejects_macro_and_external_office_relationships():
     assert not check(archive(entries + [('word/vbaProject.bin', b'macro')]), 'report.docx')[0]
     relation = b'<Relationships><Relationship TargetMode="External" Type="template" Target="https://example.invalid"/></Relationships>'
     assert not check(archive(entries + [('word/_rels/evil.rels', relation)]), 'report.docx')[0]
+
+
+def template_report(target='file:///C:/Users/engineer/Templates/report.dotx'):
+    from docx import Document
+    from lxml import etree
+    report = Document()
+    report.add_paragraph('现场检查正常；交换机与路由器配置已归档。')
+    buffer = io.BytesIO()
+    report.save(buffer)
+    with zipfile.ZipFile(buffer) as z:
+        parts = {name: z.read(name) for name in z.namelist()}
+    word_ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    rel_ns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    settings = etree.fromstring(parts['word/settings.xml'])
+    node = etree.SubElement(settings, '{' + word_ns + '}attachedTemplate')
+    node.set('{' + rel_ns + '}id', 'rIdTemplate')
+    parts['word/settings.xml'] = etree.tostring(settings)
+    root = etree.Element('Relationships', nsmap={None: 'http://schemas.openxmlformats.org/package/2006/relationships'})
+    etree.SubElement(root, 'Relationship', Id='rIdTemplate', Type=rel_ns + '/attachedTemplate', Target=target, TargetMode='External')
+    parts['word/_rels/settings.xml.rels'] = etree.tostring(root)
+    return parts
+
+
+@pytest.mark.parametrize('target', ['file:///C:/old/巡检模板.dotx', 'https://example.invalid/template.dotm', r'\\server\share\template.dotx'])
+def test_report_template_detached_without_fetching_or_changing_body(target):
+    from docx import Document
+    from utils.upload_content import inspect_content
+    parts = template_report(target)
+    file = FileStorage(io.BytesIO(archive(parts.items())), filename='巡检报告.docx')
+    assert validate_upload(file, {'.docx'}) == (True, None, '巡检报告.docx')
+    assert file.tell() == 0
+    assert file.safety_notes
+    inspect_content(file, '.docx')  # Persisted bytes satisfy the strict validator.
+    with zipfile.ZipFile(file) as clean:
+        for name, data in parts.items():
+            if name not in ('word/settings.xml', 'word/_rels/settings.xml.rels'):
+                assert clean.read(name) == data
+        assert b'attachedTemplate' not in clean.read('word/settings.xml')
+        assert b'rIdTemplate' not in clean.read('word/_rels/settings.xml.rels')
+    file.seek(0)
+    assert Document(file).paragraphs[0].text == '现场检查正常；交换机与路由器配置已归档。'
+
+
+def test_template_normalization_does_not_let_other_external_resources_through():
+    parts = template_report()
+    parts['word/_rels/document.xml.rels'] = b'<Relationships><Relationship TargetMode="External" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://example.invalid/image.png"/></Relationships>'
+    ok, error, _ = check(archive(parts.items()), 'report.docx')
+    assert not ok and '图片' in error and '嵌入' in error
+    parts = template_report()
+    parts['word/vbaProject.bin'] = b'active'
+    assert not check(archive(parts.items()), 'report.docx')[0]
+    parts = template_report()
+    parts['_xmlsignatures/sig1.xml'] = b'<signature/>'
+    assert '数字签名' in check(archive(parts.items()), 'report.docx')[1]
+
+
+@pytest.mark.parametrize('target,accepted', [('https://example.invalid/manual', True), ('mailto:ops@example.invalid', True), ('file:///C:/evil.exe', False), ('javascript:alert(1)', False)])
+def test_office_hyperlinks_are_passive_supported_schemes(target, accepted):
+    from lxml import etree
+    parts = template_report()
+    root = etree.Element('Relationships')
+    etree.SubElement(root, 'Relationship', Id='link', TargetMode='External', Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink', Target=target)
+    parts['word/_rels/document.xml.rels'] = etree.tostring(root)
+    assert check(archive(parts.items()), 'report.docx')[0] is accepted

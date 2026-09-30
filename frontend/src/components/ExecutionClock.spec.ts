@@ -12,6 +12,7 @@ const stubs = {
   'el-select': { template: '<select><slot /></select>' },
   'el-option': { template: '<option />' },
   'el-input': { template: '<input />' },
+  'el-dialog': true, 'el-date-picker': true,
 }
 
 describe('personal execution clock', () => {
@@ -33,7 +34,7 @@ describe('personal execution clock', () => {
     const wrapper = mount(ExecutionClock, { props: { execution: { ...initial, id: 8, version: 5, next_action: null, can_new_visit: true }, kind: 'ticket', entityId: 9 }, global: { stubs } })
     await wrapper.get('button').trigger('click')
     await wrapper.findAll('button')[0]!.trigger('click')
-    expect(wrapper.text()).toContain('请填写返场实施原因')
+    expect(wrapper.text()).toContain('请填写返场实施或异常收尾原因')
     expect(request).not.toHaveBeenCalled()
   })
   it('does not offer a new start on an in-review object with no personal segment', () => {
@@ -41,4 +42,13 @@ describe('personal execution clock', () => {
     expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.find('select').exists()).toBe(false)
   })
+  it('continues the legacy stage without resetting it to departure', async () => {
+    vi.mocked(request).mockResolvedValue({} as never)
+    const wrapper = mount(ExecutionClock, { props: { execution: { ...initial, source: 'legacy', next_action: 'field_end', version: 3,
+      action_label: '现场结束' }, kind: 'task', entityId: 7 }, global: { stubs } })
+    expect(wrapper.find('select').exists()).toBe(false)
+    await wrapper.get('button').trigger('click'); await flushPromises()
+    expect(vi.mocked(request).mock.calls[0]![0].data).toMatchObject({source: 'legacy', phase: 'field_end', expected_version: 3})
+  })
+
 })

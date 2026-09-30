@@ -1805,10 +1805,12 @@ def api_task_schedule_board():
 
     def payload(t):
         from services.task_field_service import next_phase
+        from services.execution_service import execution_payload
         u = user_map.get(t.assigned_to_user_id)
         timing = task_timing_payload(t, now=timing_now)
         return {
             'id': t.id,
+            'execution': execution_payload('task', t, current_user),
             'next_action': next_phase(t),
             'work_mode': t.work_mode, 'work_mode_reason': t.work_mode_reason,
             'phase_version': t.phase_version,
@@ -2036,6 +2038,14 @@ def api_task_schedule_update(task_id):
             return fail('前往时间格式不正确，应为 YYYY-MM-DD HH:mm', 400)
     old_uid = t.assigned_to_user_id
     assignee_changed = 'assignee_id' in data
+    if assignee_changed and (data.get('assignee_id') or None) != old_uid:
+        from services.execution_service import require_reassignment_closed
+        from services.base import ServiceError
+        try:
+            require_reassignment_closed('task', t.id)
+        except ServiceError as exc:
+            db.session.rollback()
+            return fail(exc.message, 409)
     if assignee_changed:
         t.assigned_to_user_id = data.get('assignee_id') or None
         t.dispatched_by = t.dispatched_by or current_user.id
@@ -2191,49 +2201,12 @@ def api_task_work_mode(task_id):
 @login_required
 @require_permission('task:phase:record')
 def api_field_tasks():
-    from services.task_field_service import assigned_query, field_payload
-    from models import InspectionTask
-    from sqlalchemy import case, and_
+    from services.execution_service import workbench_tasks
     page = max(1, request.args.get('page', 1, type=int))
-    from services.execution_service import personal_completion_filters
-    has_personal, personal_unfinished = personal_completion_filters('task', current_user.id)
-    query = assigned_query(current_user).filter(
-        InspectionTask.status.notin_([_const.TASK_CANCELLED, _const.TASK_CONTRACT_REVIEW]),
-        or_(InspectionTask.status != _const.TASK_DONE,
-            personal_unfinished,
-            and_(~has_personal, InspectionTask.work_mode == _const.TASK_WORK_ONSITE, InspectionTask.returned_at.is_(None))))
-    total = query.count()
-    tasks = query.options(joinedload(InspectionTask.customer_rel), joinedload(InspectionTask.assignee_rel)).order_by(
-        case((_const.TASK_RUNNING == InspectionTask.status, 0),
-             (_const.TASK_RETURNED == InspectionTask.status, 1),
-             (_const.TASK_REVIEWING == InspectionTask.status, 2),
-             (_const.TASK_SCHEDULED == InspectionTask.status, 3), else_=4),
-        InspectionTask.actual_start.desc().nullslast(), InspectionTask.id.desc()).offset((page-1)*12).limit(12).all()
-    from services.execution_service import personal_segments_for, segment_payload, workbench_ticket_query, ticket_member, personal_effort, ticket_pauses_for
-    from utils.permission import has_permission
-    segments = personal_segments_for('task', [t.id for t in tasks], current_user.id)
-    items = [dict(field_payload(t, current_user), execution=segment_payload(segments.get(t.id), kind='task', entity=t)) for t in tasks]
-    ticket_items, ticket_total = [], 0
-    if has_permission('ticket:edit', current_user):
-        ticket_query = workbench_ticket_query(current_user)
-        ticket_total = ticket_query.count()
-        from models import Ticket, User
-        tickets = ticket_query.options(joinedload(Ticket.customer_rel)).order_by(Ticket.id.desc()).offset((page - 1) * 12).limit(12).all()
-        ticket_segments = personal_segments_for('ticket', [t.id for t in tickets], current_user.id)
-        pauses = ticket_pauses_for([t.id for t in tickets])
-        names = {t.assigned_to for t in tickets}
-        candidates = User.query.filter(or_(User.username.in_(names), User.realname.in_(names))).all()
-        for ticket in tickets:
-            execution = segment_payload(ticket_segments.get(ticket.id), kind='ticket', entity=ticket, exclusions=pauses.get(ticket.id, []))
-            if not ticket_member(ticket, current_user, candidates):
-                execution['next_action'] = None
-                execution['can_new_visit'] = False
-                execution['unavailable_reason'] = '指派姓名存在歧义，请联系调度人员重新指派明确的账号'
-            ticket_items.append(dict(id=ticket.id, title=ticket.title, status=ticket.status,
-                customer_name=ticket.customer_rel.name if ticket.customer_rel else ticket.customer_name_text,
-                execution=execution))
-    return ok({'items': items, 'total': total, 'page': page, 'ticket_items': ticket_items, 'ticket_total': ticket_total,
-               'personal_effort': personal_effort(current_user)})
+    view = request.args.get('view', 'current')
+    if view not in ('current', 'future', 'all'):
+        return fail('工作台筛选无效', 400)
+    return ok(workbench_tasks(current_user, page, view))
 
 
 @vue_api_bp.route('/api/task-schedule/<int:entity_id>/execution', methods=['GET', 'POST'], defaults={'kind': 'task'})
@@ -2250,6 +2223,21 @@ def api_personal_execution(entity_id, kind):
         if not isinstance(data, dict):
             return fail('打卡参数无效', 400)
         return ok(record_personal_phase(kind, entity_id, current_user, data, request.remote_addr or ''))
+    except ServiceError as exc:
+        return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
+
+
+@vue_api_bp.route('/api/task-schedule/<int:entity_id>/execution/correction', methods=['POST'], defaults={'kind': 'task'})
+@vue_api_bp.route('/api/tickets/<int:entity_id>/execution/correction', methods=['POST'], defaults={'kind': 'ticket'})
+@login_required
+def api_execution_correction(entity_id, kind):
+    from services.execution_service import correct_personal_phase
+    from services.base import ServiceError
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return fail('更正参数无效', 400)
+    try:
+        return ok(correct_personal_phase(kind, entity_id, current_user, data, request.remote_addr or ''))
     except ServiceError as exc:
         return fail(exc.message, exc.code if isinstance(exc.code, int) else 400)
 
@@ -2347,6 +2335,15 @@ def api_task_schedule_batch():
             if t.status != old_status:
                 status_changes.append((t, old_status))
     elif action == 'assign':
+        from services.execution_service import require_reassignment_closed
+        from services.base import ServiceError
+        try:
+            for t in tasks:
+                if t.assigned_to_user_id != (value or None):
+                    require_reassignment_closed('task', t.id)
+        except ServiceError as exc:
+            db.session.rollback()
+            return fail(exc.message, 409)
         if not value and any(t.status == _const.TASK_SCHEDULED for t in tasks):
             return fail('「已安排」任务不能清空负责人，请先改回「待执行」', 400)
         for t in tasks:

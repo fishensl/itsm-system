@@ -20,9 +20,7 @@
           {{ node.phase && task.not_applicable_phases?.includes(node.phase) ? '不适用' : node.value || '未记录' }}
         </span>
         <template v-if="node.phase && canPunch && !task.not_applicable_phases?.includes(node.phase)">
-          <el-button v-if="!node.value && task.next_action === node.phase" size="small" class="tl-btn" :loading="savingPhase === node.phase"
-            @click="punchNow(node)">现在</el-button>
-          <el-button v-if="canCorrect && node.phase !== 'start'" size="small" text class="tl-btn"
+          <el-button v-if="canCorrect" size="small" text class="tl-btn"
             @click="startEdit(node)">{{ node.value ? '修改' : '补录' }}</el-button>
         </template>
       </template>
@@ -123,19 +121,6 @@ function cancelEdit() {
   editingValue.value = ''
 }
 
-async function punchNow(node: TimelineNode) {
-  if (!node.phase) return
-  savingPhase.value = node.phase
-  try {
-    await punchTaskPhase(props.task.id, { phase: node.phase, expected_version: props.task.phase_version })
-    ui.toast(`${node.label}已记录`, 'success')
-    emit('changed')
-  } catch (e) {
-    ui.toast((e as Error).message, 'error')
-  } finally {
-    savingPhase.value = ''
-  }
-}
 
 async function submitEdit(node: TimelineNode) {
   if (!node.phase) return

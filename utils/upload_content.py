@@ -6,6 +6,7 @@ import stat
 import warnings
 import zipfile
 from pathlib import PurePosixPath
+from urllib.parse import urlsplit
 
 from defusedxml import ElementTree
 
@@ -18,6 +19,8 @@ MAX_ARCHIVE_ENTRIES = 2000
 MAX_ARCHIVE_DEPTH = 4
 MAX_MEMBER_BYTES = 128 * 1024 * 1024
 MAX_XML_BYTES = 16 * 1024 * 1024
+OFFICE_REL_BASES = ('http://schemas.openxmlformats.org/officeDocument/2006/relationships/',
+                    'http://purl.oclc.org/ooxml/officeDocument/relationships/')
 
 
 class UnsafeUpload(ValueError):
@@ -83,9 +86,24 @@ def _archive(stream, ext, budget, state, depth):
                         values = ' '.join(node.attrib.values()).lower()
                         if 'macroenabled' in values or 'vbaproject' in values:
                             raise UnsafeUpload('不支持含宏的 Office 文件')
-                        if (node.attrib.get('TargetMode', '').lower() == 'external' and
-                                not node.attrib.get('Type', '').endswith('/hyperlink')):
-                            raise UnsafeUpload('Office 文件包含外部资源关系')
+                        if node.attrib.get('TargetMode', '').lower() == 'external':
+                            relation = node.attrib.get('Type', '')
+                            target = node.attrib.get('Target', '')
+                            if relation in {base + 'hyperlink' for base in OFFICE_REL_BASES}:
+                                if urlsplit(target.strip()).scheme.lower() not in {'http', 'https', 'mailto'}:
+                                    raise UnsafeUpload('Office 超链接指向本地文件或不支持的协议，请移除该链接后上传')
+                            elif (ext == '.docx' and depth == 0 and name == 'word/_rels/settings.xml.rels'
+                                  and relation in {base + 'attachedTemplate' for base in OFFICE_REL_BASES}
+                                  and 'detachable_templates' in state):
+                                state['detachable_templates'].add(node.attrib.get('Id', ''))
+                            else:
+                                kind = relation.rsplit('/', 1)[-1]
+                                hint = ('图片使用了外部链接，请在 Word/WPS 中将图片嵌入文档后上传'
+                                        if kind == 'image' else
+                                        '文档关联外部模板，请移除模板关联或另存为 PDF 后上传'
+                                        if kind in ('attachedTemplate', 'template') else
+                                        '请将链接对象转换为文档内的静态内容，或另存为 PDF 后上传')
+                                raise UnsafeUpload(f'Office 文件包含外部资源关系（{kind[:60] or "未知类型"}）；{hint}')
                         if (ext == '.xlsx' and node.tag.rsplit('}', 1)[-1] == 'f'):
                             raise UnsafeUpload('资产/导入表不允许公式，请粘贴为值后上传')
                 elif member_ext in IMAGE_FORMATS:
@@ -97,7 +115,7 @@ def _archive(stream, ext, budget, state, depth):
 
 
 def inspect_content(stream, ext, budget=128 * 1024 * 1024, *,
-                    _archive_state=None, _archive_depth=0):
+                    _archive_state=None, _archive_depth=0, _detachable_templates=None):
     """Validate a seekable stream, leaving it at the beginning even after failure."""
     try:
         stream.seek(0)
@@ -109,6 +127,8 @@ def inspect_content(stream, ext, budget=128 * 1024 * 1024, *,
             raise UnsafeUpload('旧版二进制 Office 文件无法安全检查，请转换为 docx/xlsx/vsdx 或 PDF')
         if ext in OFFICE_PARTS or ext == '.zip':
             state = _archive_state if _archive_state is not None else {'bytes': 0, 'entries': 0}
+            if _detachable_templates is not None:
+                state['detachable_templates'] = _detachable_templates
             _archive(stream, ext, budget, state, _archive_depth)
         elif ext in IMAGE_FORMATS:
             from PIL import Image
@@ -153,5 +173,46 @@ def inspect_content(stream, ext, budget=128 * 1024 * 1024, *,
         raise
     except Exception as exc:
         raise UnsafeUpload('文件内容损坏或与扩展名不符') from exc
+    finally:
+        stream.seek(0)
+
+
+def detach_report_template(stream, budget):
+    """Detach only Word's template dependency, never fetch or delete visible content.
+
+    The strict validator runs again on the result. Other external resources remain
+    blocked. Keep untouched ZIP parts byte-identical and preserve XML namespaces.
+    """
+    template_ids = set()
+    inspect_content(stream, '.docx', budget, _detachable_templates=template_ids)
+    if not template_ids:
+        return None
+    from lxml import etree
+    result = io.BytesIO()
+    try:
+        with zipfile.ZipFile(stream) as original, zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as output:
+            if any(n.lower().startswith('_xmlsignatures/') for n in original.namelist()):
+                raise UnsafeUpload('带数字签名的报告不能自动移除模板关联，请在签名前移除外部模板或上传 PDF')
+            if 'word/settings.xml' not in original.namelist():
+                raise UnsafeUpload('Word 模板关系缺少设置部件，请重新另存为 docx 或 PDF')
+            for item in original.infolist():
+                data = original.read(item)
+                if item.filename in {'word/settings.xml', 'word/_rels/settings.xml.rels'}:
+                    root = etree.fromstring(data, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+                    for node in list(root):
+                        local = etree.QName(node).localname
+                        if ((item.filename.endswith('.rels') and node.get('Id') in template_ids) or
+                                (item.filename == 'word/settings.xml' and local in ('attachedTemplate', 'linkStyles'))):
+                            root.remove(node)
+                    data = etree.tostring(root, encoding='UTF-8', xml_declaration=True)
+                output.writestr(item, data)
+        inspect_content(result, '.docx', budget)
+        return result
+    except UnsafeUpload:
+        result.close()
+        raise
+    except Exception as exc:
+        result.close()
+        raise UnsafeUpload('Word 模板关联无法安全移除，请另存为 docx 或 PDF 后上传') from exc
     finally:
         stream.seek(0)

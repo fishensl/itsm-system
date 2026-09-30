@@ -37,7 +37,11 @@ def authorized_task(task_id, user):
 
 
 def next_phase(task):
-    if task.status in (C.TASK_CANCELLED, C.TASK_CONTRACT_REVIEW, C.TASK_PENDING):
+    if task.status == C.TASK_CANCELLED:
+        if task.actual_start and not task.field_ended_at and not task.actual_end and not task.returned_at:
+            return 'field_end'
+        return 'return' if (task.departed_at or task.arrived_at) and not task.returned_at else None
+    if task.status in (C.TASK_CONTRACT_REVIEW, C.TASK_PENDING):
         return None
     if task.returned_at:
         return None
@@ -46,9 +50,9 @@ def next_phase(task):
             return None
         return 'field_end' if task.actual_start else 'start'
     if task.field_ended_at:
-        return 'return'
+        return 'return' if task.departed_at or task.arrived_at else None
     if task.actual_end:
-        return None
+        return 'return' if task.departed_at or task.arrived_at else None
     if task.actual_start:
         return 'field_end'
     if task.arrived_at:
@@ -88,7 +92,19 @@ def field_payload(task, user=None):
 @transaction
 def record_phase(task_id, user, phase, *, value=None, correction=False, clear=False, ip='', expected_version=None, reason=''):
     task, manager = authorized_task(task_id, user)
+    if correction and not manager:
+        raise ServiceError('补录或修改阶段需要任务管理权限', 403)
+    if phase not in dict(PHASE_CODES, start='actual_start'):
+        raise ServiceError('阶段无效', 400)
+    from services.execution_service import execution_source
+    source = execution_source('task', task)
+    if source == 'personal':
+        raise ServiceError('请刷新后使用统一的本人打卡入口；个人执行段不能再写入任务级阶段', 409)
+    if not correction and task.assigned_to_user_id != user.id:
+        raise ServiceError('历史任务级记录仅负责人可以续打，管理员请使用注明原因的更正', 403)
     old_status = task.status
+    if task.status == C.TASK_CANCELLED and not reason.strip():
+        raise ServiceError('已取消任务的异常收尾必须填写原因', 400)
     fields = dict(PHASE_CODES, start='actual_start')
     if phase not in fields:
         raise ServiceError('阶段无效', 400)
@@ -97,10 +113,10 @@ def record_phase(task_id, user, phase, *, value=None, correction=False, clear=Fa
     if correction:
         if not manager:
             raise ServiceError('补录或修改阶段需要任务管理权限', 403)
-        if phase == 'start':
-            raise ServiceError('开始时间通过任务状态管理', 400)
-        if expected_version is not None and not reason.strip():
+        if not reason.strip():
             raise ServiceError('请填写补录或修订原因', 400)
+        if (task.actual_end or task.status in (C.TASK_REVIEWING, C.TASK_RETURNED, C.TASK_DONE)) and phase in ('start', 'field_end'):
+            raise ServiceError('已提交的实施起止已冻结；本入口不能修改历史核定边界', 409)
     elif old:
         # Retry of a completed action must never advance to the next stage.
         return field_payload(task)
@@ -114,13 +130,17 @@ def record_phase(task_id, user, phase, *, value=None, correction=False, clear=Fa
     target = None if clear else (value or now)
     if target and target > now:
         raise ServiceError('阶段时间不能晚于当前时间', 400)
-    if phase == 'start':
+    if phase == 'start' and not correction:
         try:
-            apply_task_status(task, C.TASK_RUNNING, now=now)
+            apply_task_status(task, C.TASK_RUNNING, now=target, record_start=True)
         except ValueError as exc:
             raise ServiceError(str(exc), 400) from exc
     else:
         setattr(task, column, target)
+        if correction and phase == 'start':
+            task._execution_time_corrected = True
+    if phase == 'depart' and task.status == C.TASK_SCHEDULED:
+        apply_task_status(task, C.TASK_RUNNING, now=now, record_start=False)
     times = [task.departed_at, task.arrived_at, task.actual_start,
              task.field_ended_at, task.returned_at]
     present = [t for t in times if t is not None]
@@ -169,6 +189,8 @@ def phase_history(task_id, user, page=1):
 @transaction
 def change_work_mode(task_id, user, mode, reason, expected_version, ip=''):
     task, _ = authorized_task(task_id, user)
+    if task.execution_segments:
+        raise ServiceError('已有个人执行段，工作方式在每次实施开始前选择', 409)
     if mode not in C.TASK_WORK_MODES:
         raise ServiceError('工作方式无效', 400)
     if expected_version != task.phase_version:

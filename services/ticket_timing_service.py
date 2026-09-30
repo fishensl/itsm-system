@@ -185,6 +185,20 @@ def _calculate(ticket, now=None, cycle_no=None, events=None, legacy_suspensions=
     source = 'events' if start_event else ('estimated' if started_at else 'unknown')
     effort = (person_days(handling_seconds) if legacy else
               interval_person_days([(started_at, handling_end)], exclusions))
+    personal = not legacy and bool(getattr(ticket, 'execution_segments', []))
+    personal_active = False
+    if personal:
+        from services.execution_service import execution_summary
+        rows = ticket.execution_segments
+        if cycle_no > 1:
+            # Reopen preserves old snapshots; only visits in this cycle are current work.
+            rows = [row for row in rows if start_event and row.created_at >= start_event.occurred_at_utc]
+        summary = execution_summary(ticket, now, exclusions, rows=rows)
+        started_at, finished_at = summary['started_at'], summary['ended_at']
+        handling_seconds, effort = summary['seconds'], summary['person_days']
+        personal_active = summary['active']
+        source = 'personal_segments'
+        estimated_reasons = ['跨日或异常结束待核定'] if summary['quality'] == 'pending_daily_confirmation' else []
     return {
         'source': source,
         'cycle_no': cycle_no,
@@ -194,15 +208,15 @@ def _calculate(ticket, now=None, cycle_no=None, events=None, legacy_suspensions=
         'response_seconds': response_seconds,
         'handling_seconds': handling_seconds,
         'handling_person_days': effort,
-        'effort_rule': 'legacy_hours_v1' if legacy else 'natural_half_day_v2',
+        'effort_rule': 'personal_segments_v3' if personal else 'legacy_hours_v1' if legacy else 'natural_half_day_v2',
         'closure_seconds': closure_seconds,
         'suspended_business_seconds': suspended_business_seconds,
         'is_estimated': bool(estimated_reasons),
         'estimate_reason': '；'.join(estimated_reasons),
-        'finish_source': finish_event.event_type if finish_event else '',
-        'algorithm_version': 1 if legacy else ALGORITHM_VERSION,
+        'finish_source': 'field_end' if personal and finished_at else finish_event.event_type if finish_event else '',
+        'algorithm_version': 3 if personal else 1 if legacy else ALGORITHM_VERSION,
         'calendar_version': DEFAULT_CALENDAR.version,
-        'active': bool(started_at and not finished_at),
+        'active': personal_active if personal else bool(started_at and not finished_at),
     }
 
 
@@ -333,11 +347,11 @@ def freeze_ticket_timing(ticket, finish_source, source='api', now=None):
         snapshot = TicketTimingSnapshot(ticket_id=ticket.id, cycle_no=cycle_no)
         db.session.add(snapshot)
     snapshot.response_seconds = calculation['response_seconds']
-    snapshot.handling_seconds = calculation['handling_seconds']
+    snapshot.handling_seconds = calculation['handling_seconds'] or 0
     snapshot.closure_seconds = calculation['closure_seconds']
     snapshot.suspended_business_seconds = calculation['suspended_business_seconds']
     snapshot.started_at_utc = calculation['started_at']
-    snapshot.finished_at_utc = calculation['finished_at'] or now
+    snapshot.finished_at_utc = calculation['finished_at'] if calculation['source'] == 'personal_segments' else calculation['finished_at'] or now
     snapshot.algorithm_version = calculation['algorithm_version']
     snapshot.handling_person_days = calculation['handling_person_days']
     snapshot.effort_rule = calculation['effort_rule']

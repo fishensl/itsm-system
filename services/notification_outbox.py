@@ -122,20 +122,22 @@ def _business_event(mapper, connection, obj):
         if not new and (_changed(obj, 'scheduled_start') or _changed(obj, 'scheduled_end')):
             kinds.append('inspection_rescheduled')
         if _changed(obj, 'status'):
-            kind = {C.TASK_RUNNING: 'inspection_started', C.TASK_DONE: 'inspection_approved',
+            kind = {C.TASK_DONE: 'inspection_approved',
                     C.TASK_CANCELLED: 'inspection_cancelled'}.get(obj.status)
             if kind:
                 kinds.append(kind)
             old = inspect(obj).attrs.status.history.deleted
             if obj.status == C.TASK_REVIEWING and C.TASK_RETURNED not in old:
                 kinds.append('inspection_field_completed')
+        if obj.actual_start and _changed(obj, 'actual_start') and not getattr(obj, '_execution_time_corrected', False):
+            kinds.append('inspection_started')
         from utils.notification_content import inspection_fields
         content = '\n'.join(f'{label}：{value}' for label, value in inspection_fields(obj) if value)
 
     for kind in kinds:
         if obj.customer_id is None:
             continue
-        key = f'{entity}:{obj.id}:{kind}' if kind in {'inspection_field_completed', 'ticket_new'} else str(uuid4())
+        key = f'{entity}:{obj.id}:{kind}' if kind in {'inspection_started', 'inspection_field_completed', 'ticket_new'} else str(uuid4())
         from utils.notification_content import single_line, ticket_subject
         subject = single_line(obj.title) if entity == 'task' else ticket_subject(obj, customer_name=customer_name)
         if entity == 'task':

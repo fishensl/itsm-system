@@ -67,7 +67,7 @@ def set_task_participants(task, user_ids, actor):
     retained = ids + ([task.assigned_to_user_id] if task.assigned_to_user_id else [])
     unfinished = ExecutionSegment.query.filter(ExecutionSegment.task_id == task.id,
         ExecutionSegment.user_id.notin_(retained),
-        or_(ExecutionSegment.ended_at.is_(None),
+        or_(db.and_(ExecutionSegment.ended_at.is_(None), ExecutionSegment.returned_at.is_(None)),
             db.and_(ExecutionSegment.work_mode == TASK_WORK_ONSITE, ExecutionSegment.returned_at.is_(None)))).first()
     if unfinished:
         raise ServiceError('参与人还有未结束的实施或返程记录，请先完成记录再移出', 409)
@@ -136,9 +136,12 @@ def task_actual_duration_seconds(task, now=None):
     tasks use their frozen ``actual_end``. Tasks without a reliable start/end boundary
     return ``None`` so no timing is invented.
     """
+    if getattr(task, 'execution_segments', []):
+        from services.execution_service import execution_summary
+        return execution_summary(task, now - timedelta(hours=8) if now else None)['seconds']
     if not task.actual_start:
         return None
-    end = task.actual_end
+    end = task.field_ended_at or task.actual_end
     if not end and task.status in _ACTIVE_TIMING_STATUSES:
         end = now or local_now()
     if not end:
@@ -180,6 +183,9 @@ def task_field_bounds(task, now=None):
 
 def task_field_effort(task, now=None):
     """现场人天（自然日半天粒度）；无边界时回退历史存储值。"""
+    if getattr(task, 'execution_segments', []):
+        from services.execution_service import execution_summary
+        return execution_summary(task, now - timedelta(hours=8) if now else None)['person_days']
     start, end = task_field_bounds(task, now=now)
     days = field_person_days(start, end)
     if days is None:
@@ -223,6 +229,9 @@ def _phase_segment_seconds(start, end):
 
 
 def _timing_segments(task, now=None):
+    if getattr(task, 'execution_segments', []):
+        seconds = task_actual_duration_seconds(task, now)
+        return dict(_EMPTY_SEGMENTS, work_seconds=seconds, work_text=format_task_duration(seconds))
     start, end = task_field_bounds(task, now=now)
     values = {
         'travel_out': (task.departed_at, task.arrived_at),
@@ -275,7 +284,16 @@ def task_timing_payload(task, now=None):
             'missing_phases': [],
         }
     seconds = task_actual_duration_seconds(task, now=now)
+    personal = bool(getattr(task, 'execution_segments', []))
+    summary = None
+    if personal:
+        from services.execution_service import execution_summary
+        summary = execution_summary(task, now - timedelta(hours=8) if now else None)
     return {
+        'timing_source': 'personal' if personal else 'legacy',
+        'timing_quality': summary['quality'] if summary else 'legacy',
+        'implementation_ended_at': _format_phase(summary['ended_at'] + timedelta(hours=8)) if summary and summary['ended_at'] else _format_phase(task.field_ended_at),
+        'first_submitted_at': _format_phase(task.actual_end),
         'contract_period_text': format_task_period(
             task.planned_start, task.planned_end),
         'task_deadline_text': format_task_period(
@@ -292,7 +310,7 @@ def task_timing_payload(task, now=None):
         'actual_duration_text': format_task_duration(seconds),
         'actual_effort': task_field_effort(task, now=now),
         'segments': _timing_segments(task, now=now),
-        'missing_phases': [
+        'missing_phases': [] if personal else [
             label for key, label in PHASE_FIELDS
             if not getattr(task, key, None)
         ],
@@ -505,8 +523,13 @@ def import_task_excel(file_storage, user):
 
             existing = (InspectionTask.query
                         .filter_by(title=title, customer_id=customer.id)
-                        .first())
+                        .populate_existing().with_for_update().first())
             if existing:
+                if (existing.execution_segments or any((existing.actual_start, existing.actual_end,
+                        existing.departed_at, existing.arrived_at, existing.field_ended_at, existing.returned_at))):
+                    skipped += 1
+                    skip_reasons.append(f'第{r}行：已有实施事实，请在任务安排中编辑或据实更正，导入不能覆盖')
+                    continue
                 effective_scheduled_start = scheduled_start or existing.scheduled_start
                 effective_scheduled_end = scheduled_end or existing.scheduled_end
                 if status == TASK_SCHEDULED and (
@@ -521,12 +544,8 @@ def import_task_excel(file_storage, user):
                 existing.scheduled_end = scheduled_end or existing.scheduled_end
                 if actual_start:
                     existing.actual_start = actual_start
-                if status in (TASK_RUNNING, TASK_REVIEWING, TASK_RETURNED) and not existing.actual_start:
-                    existing.actual_start = local_now()
                 if actual_end:
                     existing.actual_end = actual_end
-                if status == TASK_DONE and not existing.actual_end:
-                    existing.actual_end = local_now()
                 if effort is not None:
                     existing.estimated_effort = effort
                 if existing.actual_start and existing.actual_end:
@@ -540,10 +559,6 @@ def import_task_excel(file_storage, user):
                 if status == TASK_SCHEDULED and (
                         not scheduled_start or not scheduled_end):
                     raise ValueError(f'第{r}行：「已安排」任务必须填写完整的任务期限')
-                if status in (TASK_RUNNING, TASK_REVIEWING, TASK_RETURNED) and not actual_start:
-                    actual_start = local_now()
-                if status == TASK_DONE and not actual_end:
-                    actual_end = local_now()
                 task = InspectionTask(
                     title=title,
                     task_type='计划',
@@ -621,7 +636,7 @@ def check_task_transition(task, new_status, allow_reopen=False,
 
 def apply_task_status(task, new_status, allow_reopen=False,
                       allow_contract_review=False, allow_review_complete=False,
-                      now=None, allow_review_return=False):
+                      now=None, allow_review_return=False, record_start=None):
     """改任务状态 + 状态机校验 + 自动维护 actual_start/actual_end。
 
     与 blueprints/task_schedule._apply_status 行为一致，供 Vue API 复用；
@@ -635,9 +650,15 @@ def apply_task_status(task, new_status, allow_reopen=False,
         raise ValueError(err)
     now = now or local_now()
     previous_status = task.status
+    if new_status == TASK_RUNNING and previous_status != new_status and record_start is None:
+        raise ValueError('请使用任务的本人打卡入口开始执行，不能用状态修改代替真实打卡')
+    if new_status != previous_status and new_status in (TASK_PENDING, TASK_SCHEDULED):
+        if any((task.actual_start, task.departed_at, task.arrived_at, task.field_ended_at,
+                task.returned_at, getattr(task, 'execution_segments', []))):
+            raise ValueError('已有实施事实不能回退为未执行；请使用阶段更正或取消收尾')
     if new_status == TASK_RUNNING:
         # 首次执行固定起点；纠正性重开保留原始起点，继续计算完整生命周期。
-        if not task.actual_start:
+        if record_start and not task.actual_start:
             task.actual_start = now
         if previous_status in (TASK_DONE, TASK_CANCELLED):
             task.actual_end = None

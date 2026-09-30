@@ -299,18 +299,16 @@ class TestTaskScheduleApi:
         assert item['scheduled_end'] == '2026-08-29'
 
         assert admin_client.put(
-            f'/api/task-schedule/{tid}', json={'status': '执行中'}).status_code == 200
+            f'/api/task-schedule/{tid}', json={'status': '执行中'}).status_code == 400
         with app.app_context():
             task = db.session.get(InspectionTask, tid)
-            assert task.actual_start is not None
-
-        assert admin_client.put(
-            f'/api/task-schedule/{tid}', json={'status': '已安排'}).status_code == 200
+            assert task.status == '已安排' and task.actual_start is None
+            task.status = '执行中'
+            task.actual_start = datetime(2026, 8, 25, 9)
+            db.session.commit()
+        assert admin_client.put(f'/api/task-schedule/{tid}', json={'status': '已安排'}).status_code == 400
         with app.app_context():
-            task = db.session.get(InspectionTask, tid)
-            assert task.actual_start is None
-            assert task.actual_end is None
-            assert task.actual_effort is None
+            assert db.session.get(InspectionTask, tid).actual_start == datetime(2026, 8, 25, 9)
 
     def test_status_change_sends_channel_notification_once(
             self, admin_client, app, monkeypatch):
@@ -332,22 +330,22 @@ class TestTaskScheduleApi:
             task_id = task.id
 
         changed = admin_client.put(
-            f'/api/task-schedule/{task_id}', json={'status': '执行中'})
+            f'/api/task-schedule/{task_id}', json={'status': '已取消'})
         assert changed.status_code == 200
         assert len(sent) == 1
         assert sent[0]['event'] == 'inspection_status_changed'
         assert sent[0]['title'] == '2026年二季度巡检'
-        assert '**任务状态：**执行中' in sent[0]['content']
+        assert '**任务状态：**已取消' in sent[0]['content']
         assert '**巡检地点：**看板客户' in sent[0]['content']
         assert '**计划时间：**2026-08-31 至 2026-09-04' in sent[0]['content']
-        assert '**实施开始：**' in sent[0]['content']
+        assert '**实施开始：**' not in sent[0]['content']
         assert '合同时效' not in sent[0]['content']
         assert sent[0]['target_user_ids'] == [op_id]
         assert sent[0]['mode'] == 'markdown'
         assert sent[0]['link'] == ''
 
         unchanged = admin_client.put(
-            f'/api/task-schedule/{task_id}', json={'status': '执行中'})
+            f'/api/task-schedule/{task_id}', json={'status': '已取消'})
         assert unchanged.status_code == 200
         assert len(sent) == 1
 
@@ -489,14 +487,14 @@ class TestTaskScheduleApi:
                 planned_end=date.today() + timedelta(days=10))
             db.session.add_all([t_overdue_running, t_done, t_pending_future])
             db.session.commit()
-        r = admin_client.get('/api/task-schedule')
+        r = admin_client.get('/api/task-schedule?period=')
         d = r.get_json()['data']
         titles = [t['title'] for t in d['tasks']]
         # 逾期执行中 → 逾期待执行（seed 任务1） → 执行中（seed 任务2） → 未来待执行 → 已完成
         assert titles == ['逾期执行中', '2026年二季度巡检', '2026年三季度巡检',
                           '未来待执行', '已完成']
         # 工程师视角组内顺序一致
-        r = admin_client.get('/api/task-schedule?view=engineer')
+        r = admin_client.get('/api/task-schedule?view=engineer&period=')
         d = r.get_json()['data']
         assert [t['title'] for t in d['engineer_groups'][str(op_id)]] == titles
 
@@ -563,44 +561,19 @@ class TestTaskScheduleApi:
         r = admin_client.post('/api/task-schedule', json={
             'title': '新增任务X', 'customer_id': cid, 'assignee_id': op_id,
             'planned_start': '2026-08-01', 'planned_end': '2026-08-31', 'priority': '高',
-            'estimated_effort': 1.5, 'task_type': '计划',
-            'visit_at': '2026-08-31T08:55',
+            'estimated_effort': 1.5, 'task_type': '计划', 'visit_at': '2026-08-31T08:55',
         })
         assert r.get_json()['code'] == 0
         tid = r.get_json()['data']['id']
-        r = admin_client.put(f'/api/task-schedule/{tid}', json={'status': '执行中'})
-        assert r.get_json()['code'] == 0
-        manual = admin_client.put(
-            f'/api/task-schedule/{tid}', json={'actual_effort': 1})
-        assert manual.status_code == 400
-        assert '自动计算' in manual.get_json()['message']
+        assert admin_client.put(f'/api/task-schedule/{tid}', json={'status': '执行中'}).status_code == 400
+        assert admin_client.put(f'/api/task-schedule/{tid}', json={'title': '更新后的计划'}).status_code == 200
+        manual = admin_client.put(f'/api/task-schedule/{tid}', json={'actual_effort': 1})
+        assert manual.status_code == 400 and '自动计算' in manual.get_json()['message']
         with app.app_context():
-            t = db.session.get(InspectionTask, tid)
-            assert t.status == '执行中'
-            assert t.actual_start is not None
-            assert t.actual_effort is None
-            assert t.actual_end is None
-            assert t.visit_at.strftime('%Y-%m-%d %H:%M') == '2026-08-31 00:55'
-            t.actual_start = datetime(2026, 8, 24, 9, 0)
-            t.actual_end = datetime(2026, 8, 24, 10, 0)
-            t.actual_effort = 0.13
-            db.session.commit()
-        r = admin_client.put(f'/api/task-schedule/{tid}', json={'status': '待执行'})
-        assert r.get_json()['code'] == 0
-        with app.app_context():
-            t = db.session.get(InspectionTask, tid)
-            assert t.status == '待执行'
-            assert t.actual_start is None
-            assert t.actual_end is None
-            assert t.actual_effort is None
-        r = admin_client.put(f'/api/task-schedule/{tid}', json={'status': '执行中'})
-        assert r.get_json()['code'] == 0
-        with app.app_context():
-            t = db.session.get(InspectionTask, tid)
-            assert t.actual_start is not None
-            assert t.actual_start != datetime(2026, 8, 24, 9, 0)
-        r = admin_client.delete(f'/api/task-schedule/{tid}')
-        assert r.get_json()['code'] == 0
+            task = db.session.get(InspectionTask, tid)
+            assert task.title == '更新后的计划' and task.actual_start is None
+            assert task.visit_at.strftime('%Y-%m-%d %H:%M') == '2026-08-31 00:55'
+        assert admin_client.delete(f'/api/task-schedule/{tid}').get_json()['code'] == 0
         with app.app_context():
             assert db.session.get(InspectionTask, tid) is None
 
@@ -621,10 +594,10 @@ class TestTaskScheduleApi:
         r = admin_client.post('/api/task-schedule/batch', json={'ids': ids, 'action': 'assign', 'value': op_id})
         assert r.get_json()['code'] == 0
         r = admin_client.post('/api/task-schedule/batch', json={'ids': ids, 'action': 'status', 'value': '执行中'})
-        assert r.get_json()['code'] == 0
+        assert r.status_code == 400
         with app.app_context():
             tasks = InspectionTask.query.filter(InspectionTask.id.in_(ids)).all()
-            assert all(t.status == '执行中' and t.assigned_to_user_id == op_id for t in tasks)
+            assert all(t.status == '待执行' and t.assigned_to_user_id == op_id for t in tasks)
         r = admin_client.post('/api/task-schedule/batch', json={
             'ids': ids, 'action': 'status', 'value': '待执行'})
         assert r.get_json()['code'] == 0
@@ -889,6 +862,8 @@ def _phase_task(app):
 
 
 def _punch(client, task_id, **payload):
+    if 'occurred_at' in payload or payload.get('clear'):
+        payload.setdefault('reason', '管理员核对现场原始记录')
     return client.post(f'/api/task-schedule/{task_id}/phase', json=payload)
 
 
@@ -951,20 +926,18 @@ def test_phase_clear_removes_recorded_value(admin_client, app):
 
 
 def test_phase_defaults_to_now_when_time_omitted(admin_client, app, monkeypatch):
-    fixed = datetime(2026, 9, 10, 8, 0)
+    fixed = datetime(2026, 9, 10, 16, 0)
     monkeypatch.setattr('services.task_field_service.local_now', lambda: fixed)
     task_id = _phase_task(app)
     with app.app_context():
         task = db.session.get(InspectionTask, task_id)
-        task.status = '已安排'
-        task.actual_start = None
+        task.assigned_to_user_id = User.query.filter_by(username='admin').one().id
         db.session.commit()
-    response = _punch(admin_client, task_id, phase='depart')
+    response = _punch(admin_client, task_id, phase='field_end')
     assert response.status_code == 200
-    assert response.get_json()['data']['departed_at'] == '2026-09-10 08:00'
+    assert response.get_json()['data']['field_ended_at'] == '2026-09-10 16:00'
     with app.app_context():
-        assert db.session.get(InspectionTask, task_id).departed_at == fixed
-
+        assert db.session.get(InspectionTask, task_id).field_ended_at == fixed
 
 def test_phase_rejects_unknown_phase_and_bad_time(admin_client, app):
     task_id = _phase_task(app)

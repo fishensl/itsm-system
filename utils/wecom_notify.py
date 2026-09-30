@@ -194,6 +194,8 @@ def notify_task_status_changed(task, old_status, actor_name='', actor_user_id=No
         from services.customer_notify_service import notify_task
         event = {TASK_RUNNING: 'inspection_started', TASK_REVIEWING: 'inspection_field_completed',
                  TASK_DONE: 'inspection_approved'}.get(new_status)
+        if new_status == TASK_RUNNING and not getattr(task, 'actual_start', None):
+            event = None
         if event and not (new_status == TASK_REVIEWING and old_status == TASK_RETURNED):
             notify_task(task, event)
     except Exception:

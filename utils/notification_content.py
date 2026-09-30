@@ -32,6 +32,7 @@ def inspection_fields(task, assignee_name='', status=None):
         arrived_at=getattr(task, 'arrived_at', None),
         field_ended_at=getattr(task, 'field_ended_at', None),
         returned_at=getattr(task, 'returned_at', None))
+    timing.execution_segments = getattr(task, 'execution_segments', [])
     from utils import constants as C
     show_end = timing.status in {C.TASK_REVIEWING, C.TASK_RETURNED, C.TASK_DONE}
     seconds = task_actual_duration_seconds(timing) if show_end else None
@@ -45,8 +46,14 @@ def inspection_fields(task, assignee_name='', status=None):
         ('实施开始', timing.actual_start.strftime('%Y-%m-%d %H:%M') if timing.actual_start else ''),
     ]
     if show_end:
+        implementation_end = timing.field_ended_at or timing.actual_end
+        if timing.execution_segments:
+            from services.execution_service import execution_summary
+            from datetime import timedelta
+            end = execution_summary(timing)['ended_at']
+            implementation_end = end + timedelta(hours=8) if end else None
         fields += [
-            ('实施结束', timing.actual_end.strftime('%Y-%m-%d %H:%M') if timing.actual_end else ''),
+            ('实施结束', implementation_end.strftime('%Y-%m-%d %H:%M') if implementation_end else ''),
             ('累计耗时', format_task_duration(seconds) if seconds is not None else ''),
             ('累计人天', f'{effort:.2f} 人天' if effort is not None else ''),
         ]

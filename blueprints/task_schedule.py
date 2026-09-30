@@ -487,6 +487,9 @@ def _notify_status_change(task, old_status):
 def _apply_assignee(task, user, now=None):
     """指派负责人；user=None 视为清除。已派发过的不覆盖派发人。"""
     now = now or local_now()
+    from services.execution_service import require_reassignment_closed
+    if task.assigned_to_user_id != (user.id if user else None):
+        require_reassignment_closed('task', task.id)
     if user is None:
         task.assigned_to_user_id = None
         return
@@ -624,7 +627,13 @@ def set_actual_effort(task_id):
 @require_permission('task:schedule')
 def change_assignee(task_id):
     """AJAX 改负责人"""
-    task = InspectionTask.query.get_or_404(task_id)
+    task = InspectionTask.query.filter_by(id=task_id).populate_existing().with_for_update().first_or_404()
+    from services.execution_service import require_reassignment_closed
+    from services.base import ServiceError
+    try:
+        require_reassignment_closed('task', task.id)
+    except ServiceError as exc:
+        return jsonify(success=False, error=exc.message), 409
     payload = request.get_json(silent=True) or {}
     uid = request.form.get('assignee_id', type=int) or payload.get('assignee_id')
     try:
@@ -677,7 +686,13 @@ def change_status_form(task_id):
 @require_permission('task:dispatch')
 def assign_form(task_id):
     """表单版派发（兼容老 task_dispatch 的 assign 重定向落点）"""
-    task = InspectionTask.query.get_or_404(task_id)
+    task = InspectionTask.query.filter_by(id=task_id).populate_existing().with_for_update().first_or_404()
+    from services.execution_service import require_reassignment_closed
+    from services.base import ServiceError
+    try:
+        require_reassignment_closed('task', task.id)
+    except ServiceError as exc:
+        return jsonify(success=False, error=exc.message), 409
     uid = request.form.get('assignee_id', type=int)
     if not uid:
         flash('请选择派发对象', 'danger')
@@ -895,7 +910,14 @@ def batch_assign():
         if not user:
             return jsonify(success=False, error='用户不存在'), 400
 
-    tasks = InspectionTask.query.filter(InspectionTask.id.in_(ids)).all()
+    tasks = InspectionTask.query.filter(InspectionTask.id.in_(ids)).order_by(InspectionTask.id).populate_existing().with_for_update().all()
+    from services.execution_service import require_reassignment_closed
+    from services.base import ServiceError
+    try:
+        for task in tasks:
+            require_reassignment_closed('task', task.id)
+    except ServiceError as exc:
+        return jsonify(success=False, error=exc.message), 409
     if user is None and any(t.status == TASK_SCHEDULED for t in tasks):
         return jsonify(
             success=False,

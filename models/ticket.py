@@ -89,6 +89,7 @@ class Ticket(db.Model):
     suspend_timeout_notified_at = db.Column(db.DateTime, nullable=True)  # 挂起超时提醒去重
 
     customer_rel = db.relationship('Customer', backref='tickets')
+    execution_segments = db.relationship('ExecutionSegment', lazy='selectin')
     inspection_rel = db.relationship('Inspection', backref='tickets')
     device_rel = db.relationship('Device', backref='tickets')
     fault_type_rel = db.relationship('FaultType', backref='tickets')

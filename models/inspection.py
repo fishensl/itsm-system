@@ -275,6 +275,7 @@ class InspectionTask(db.Model):
     contract_rel = db.relationship('Contract', backref='generated_tasks')
     assignee_rel = db.relationship('User', foreign_keys=[assigned_to_user_id], backref='assigned_inspection_tasks')
     dispatcher_rel = db.relationship('User', foreign_keys=[dispatched_by], backref='dispatched_inspection_tasks')
+    execution_segments = db.relationship('ExecutionSegment', lazy='selectin')
 
 
 class TaskPhaseEvent(db.Model):

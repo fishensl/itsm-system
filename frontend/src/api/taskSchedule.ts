@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import type { PersonalExecution } from '@/components/ExecutionClock.vue'
 
 export interface TaskPhaseEvent {
   id: number; phase: string; phase_version: number; occurred_at: string | null
@@ -38,6 +39,9 @@ export interface TaskTimingPayload {
 }
 
 export interface TaskScheduleItem {
+  execution?: PersonalExecution
+  implementation_ended_at?: string
+  first_submitted_at?: string
   participant_user_ids?: number[]
   work_mode?: 'onsite' | 'remote' | 'resident'
   work_mode_reason?: string
