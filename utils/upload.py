@@ -27,10 +27,11 @@ def _sanitize_filename(fname):
     return name or 'upload'
 
 
-def validate_upload(f, allowed_ext, max_size_mb=20):
+def validate_upload(f, allowed_ext, max_size_mb=20, *, storage_only_zip=False):
     """校验上传文件
 
     返回: (ok: bool, error: str|None, safe_name: str|None)
+    storage_only_zip 仅用于原样归档/下载的完整配置包，禁止用于解析或导入入口。
     """
     if not f or not f.filename:
         return False, '请选择文件', None
@@ -54,10 +55,14 @@ def validate_upload(f, allowed_ext, max_size_mb=20):
     if size > max_size_mb * 1024 * 1024:
         return False, f'文件过大（{size//1024}KB > {max_size_mb}MB）', None
 
-    from utils.upload_content import inspect_content, detach_report_template, UnsafeUpload
+    from utils.upload_content import inspect_content, inspect_stored_zip, detach_report_template, UnsafeUpload
     try:
         budget = min(max_size_mb * 4, 1024) * 1024 * 1024
-        if ext == '.docx':
+        if storage_only_zip:
+            if ext != '.zip':
+                raise UnsafeUpload('完整配置包仅支持 ZIP 格式')
+            inspect_stored_zip(f)
+        elif ext == '.docx':
             normalized = detach_report_template(f, budget)
             if normalized is not None:
                 if normalized.getbuffer().nbytes > max_size_mb * 1024 * 1024:

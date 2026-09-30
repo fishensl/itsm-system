@@ -16,6 +16,7 @@ IMAGE_FORMATS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.gif': 'GIF',
 OFFICE_PARTS = {'.docx': 'word/document.xml', '.xlsx': 'xl/workbook.xml', '.vsdx': 'visio/document.xml'}
 ARCHIVE_EXTENSIONS = TEXT_EXTENSIONS | set(IMAGE_FORMATS) | set(OFFICE_PARTS) | {'.pdf', '.xml', '.drawio', '.zip'}
 MAX_ARCHIVE_ENTRIES = 2000
+MAX_STORED_ZIP_ENTRIES = 10000
 MAX_ARCHIVE_DEPTH = 4
 MAX_MEMBER_BYTES = 128 * 1024 * 1024
 MAX_XML_BYTES = 16 * 1024 * 1024
@@ -31,6 +32,41 @@ def _xml(data):
     if len(data) > MAX_XML_BYTES:
         raise UnsafeUpload('XML 内容过大')
     return ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+
+
+def inspect_stored_zip(stream):
+    """Check only the outer directory of a download-only configuration archive.
+
+    Members are opaque: do not decompress, parse, normalize or execute them.
+    This policy must not be used by importers, previews or document parsers.
+    Encrypted/nested archives and vendor backup formats are stored unchanged.
+    """
+    try:
+        stream.seek(0)
+        if stream.read(4) not in (b'PK\x03\x04', b'PK\x05\x06'):
+            raise UnsafeUpload('配置包必须为 ZIP 格式，不支持改名文件或自解压程序')
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            entries = archive.infolist()
+            if not entries or len(entries) > MAX_STORED_ZIP_ENTRIES:
+                raise UnsafeUpload(f'配置包为空或外层条目超过 {MAX_STORED_ZIP_ENTRIES} 项，请分包上传')
+            seen = set()
+            for entry in entries:
+                name = entry.orig_filename.replace('\\', '/')
+                path = PurePosixPath(name)
+                normalized = str(path).casefold()
+                if (not name or name.startswith('/') or ':' in name or '..' in path.parts or
+                        any(ord(c) < 32 for c in name) or normalized in seen):
+                    raise UnsafeUpload('配置包外层包含不安全或重复路径')
+                seen.add(normalized)
+                if stat.S_ISLNK(entry.external_attr >> 16):
+                    raise UnsafeUpload('配置包外层不支持符号链接，请打包实际文件')
+    except UnsafeUpload:
+        raise
+    except Exception as exc:
+        raise UnsafeUpload('配置包 ZIP 目录损坏或格式不正确，请重新压缩后上传') from exc
+    finally:
+        stream.seek(0)
 
 
 def _archive(stream, ext, budget, state, depth):

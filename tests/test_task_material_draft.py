@@ -45,6 +45,56 @@ def test_nested_config_zip_draft_keeps_original_archive(app, op_client, tmp_path
     assert not list(tmp_path.rglob('交换机.cfg'))
 
 
+def test_opaque_config_archive_survives_draft_submission_and_supplement(app, op_client, tmp_path, monkeypatch):
+    from pathlib import Path
+    from models import SubmissionAsset, SystemSetting
+    from tests.test_stored_config_archive import packed
+
+    task_id, reviewer_id = seed(app)
+    monkeypatch.chdir(tmp_path)
+    url = f'/api/inspections/task/{task_id}/report'
+    data = packed([('原厂备份.bin', b'\x00\xff'), ('说明.xls', b'vendor document'),
+                   ('重复日志.log', b'A' * (2 * 1024 * 1024))])
+    for _ in range(5):
+        data = packed([('内层配置.zip', data)])
+    created = op_client.post(url, data={'mode': 'draft', 'config_zip': (io.BytesIO(data), '现场配置.zip')})
+    assert created.status_code == 200, created.json
+    version = created.json['data']['draft']['version']
+    submitted = op_client.post(url, data={'mode': 'submit', 'use_draft': '1', 'draft_version': str(version),
+        'report_skip_reason': '现场纸质签字留档', 'reviewer_id': str(reviewer_id)})
+    assert submitted.status_code == 200, submitted.json
+    supplement = packed([('全量配置.bak', b'\x00 vendor backup')])
+    response = op_client.post(url, data={'mode': 'supplement', 'config_zip': (io.BytesIO(supplement), '补充配置.zip')})
+    assert response.status_code == 200, response.json
+    with app.app_context():
+        assets = SubmissionAsset.query.filter_by(asset_type='config_zip').order_by(SubmissionAsset.id).all()
+        assert len(assets) == 2
+        for asset, original in zip(assets, (data, supplement)):
+            assert Path('static', asset.file_path).read_bytes() == original
+        download_url = f'/api/inspections/assets/{assets[0].id}/download'
+        direct_url = '/static/' + assets[0].file_path
+        assert db.session.get(InspectionTask, task_id).status == TASK_REVIEWING
+        db.session.merge(SystemSetting(key='trusted_networks', value='10.0.0.0/8'))
+        db.session.commit()
+    # Original archive remains a controlled attachment, never a static web file.
+    assert op_client.get(direct_url).status_code == 404
+    external = op_client.get(download_url, headers={'X-Real-IP': '8.8.8.8'})
+    assert external.status_code == 403 and 'MFA' in external.json['message']
+    assert not list(tmp_path.rglob('原厂备份.bin'))
+    assert not list(tmp_path.rglob('全量配置.bak'))
+
+
+def test_configuration_policy_cannot_be_enabled_by_report_form_field(app, op_client, tmp_path, monkeypatch):
+    from tests.test_stored_config_archive import packed
+    task_id, _ = seed(app)
+    monkeypatch.chdir(tmp_path)
+    response = op_client.post(f'/api/inspections/task/{task_id}/report', data={
+        'mode': 'draft', 'storage_only_zip': '1',
+        'report_file': (io.BytesIO(packed([('device.bin', b'\x00 binary')])), 'report.zip')})
+    assert response.status_code == 400 and '巡检报告' in response.json['message']
+    assert not list(tmp_path.rglob('report.zip'))
+
+
 def test_contributor_adoption_is_versioned_scoped_and_does_not_submit(app, op_client, viewer_client, tmp_path, monkeypatch):
     from models import Inspector, UserPermission, AuditLog
     task_id, _ = seed(app)

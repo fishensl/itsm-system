@@ -3829,8 +3829,9 @@ def api_inspection_upload_report(task_id):
 
     saved_paths = []
 
-    def _save_file(f, subdir, allowed, max_mb=50):
-        ok_flag, err, safe_name = validate_upload(f, allowed, max_size_mb=max_mb)
+    def _save_file(f, subdir, allowed, max_mb=50, *, storage_only_zip=False):
+        ok_flag, err, safe_name = validate_upload(
+            f, allowed, max_size_mb=max_mb, storage_only_zip=storage_only_zip)
         if not ok_flag:
             return None, err
         from uuid import uuid4
@@ -3895,7 +3896,7 @@ def api_inspection_upload_report(task_id):
         )
         config_zip_path, err = _save_file(
             f, f'inspection_configs/{task.id}', ALLOWED_ZIP_EXT,
-            max_mb=config_zip_limit_mb)
+            max_mb=config_zip_limit_mb, storage_only_zip=True)
         if err:
             return _upload_fail('完整配置备份包：' + (err or '文件校验失败'))
 
