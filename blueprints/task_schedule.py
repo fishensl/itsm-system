@@ -252,10 +252,8 @@ def _apply_filters(query, args):
         query = query.filter(InspectionTask.status == status)
     if customer_id:
         query = query.filter(InspectionTask.customer_id == customer_id)
-    if start_from:
-        query = query.filter(InspectionTask.planned_start >= start_from)
-    if start_to:
-        query = query.filter(InspectionTask.planned_start <= start_to)
+    from services.task_schedule_service import filter_task_period
+    query = filter_task_period(query, start_from, start_to)
     if q:
         query = query.filter(InspectionTask.title.contains(q))
     if overdue:

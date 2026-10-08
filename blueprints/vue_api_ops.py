@@ -2443,8 +2443,8 @@ def api_task_schedule_export():
     if invalid_statuses:
         return fail(f'任务状态无效：{"、".join(invalid_statuses)}', 400)
 
-    # 复用客户、负责人、搜索、逾期等看板筛选，但显式移除看板的合同时效
-    # 期间条件，避免再次把导出日期套到 planned_start。
+    # 复用客户、负责人、搜索、逾期等看板筛选，但显式移除看板期间条件；
+    # 导出始终按指定任务期限筛选，不使用未安排任务的合同时效回退。
     filter_args = request.args.copy()
     for key in ('start_from', 'start_to', 'scheduled_from', 'scheduled_to'):
         filter_args.pop(key, None)

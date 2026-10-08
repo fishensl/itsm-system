@@ -62,12 +62,7 @@
           <el-radio-button value="status">按状态</el-radio-button>
           <el-radio-button value="engineer">按工程师</el-radio-button>
         </el-radio-group>
-        <el-radio-group v-model="query.period" class="period-filter" size="small" aria-label="任务期间" @change="reload">
-          <el-radio-button value="this_month">当月</el-radio-button>
-          <el-radio-button v-for="quarter in quarterOptions" :key="quarter.value" :value="quarter.value">{{ quarter.label }}</el-radio-button>
-          <el-radio-button value="this_year">本年</el-radio-button>
-          <el-radio-button value="">全部</el-radio-button>
-        </el-radio-group>
+        <TaskPeriodFilter v-model="selectedPeriod" @update:model-value="reload" />
         <el-input v-model="query.q" placeholder="搜索任务" clearable size="small" style="width: 180px"
           @keyup.enter="reload" @clear="reload" />
         <el-select v-model="query.customer_id" placeholder="客户" clearable filterable size="small"
@@ -128,7 +123,10 @@
                 <span v-if="t.priority === '紧急'" class="tag-badge tag-urgent">紧急</span>
               </span>
             </div>
-            <!-- 第二行：常态=负责人+时间；编辑态=负责人/状态下拉+时间只读 -->
+            <div class="task-customer" :class="{ 'with-check': bulkMode }" :title="t.customer_name || '未关联客户'">
+              客户：{{ t.customer_name || '未关联客户' }}
+            </div>
+            <!-- 常态=负责人+时间；编辑态=负责人/状态下拉+时间只读 -->
             <div class="task-line2" :class="{ 'with-check': bulkMode }">
               <template v-if="expandedId === t.id">
                 <el-select v-model="inlineForm.assignee_id" size="small" clearable filterable placeholder="负责人"
@@ -254,7 +252,10 @@
                 <span v-if="t.priority === '紧急'" class="tag-badge tag-urgent">紧急</span>
               </span>
             </div>
-            <!-- 第二行：常态=负责人+时间；编辑态=负责人/状态下拉+时间只读 -->
+            <div class="task-customer" :class="{ 'with-check': bulkMode }" :title="t.customer_name || '未关联客户'">
+              客户：{{ t.customer_name || '未关联客户' }}
+            </div>
+            <!-- 常态=负责人+时间；编辑态=负责人/状态下拉+时间只读 -->
             <div class="task-line2" :class="{ 'with-check': bulkMode }">
               <template v-if="expandedId === t.id">
                 <el-select v-model="inlineForm.assignee_id" size="small" clearable filterable placeholder="负责人"
@@ -637,7 +638,8 @@ import {
   type WorkCalendarData,
 } from '@/utils/workCalendar'
 import { orderEngineersForSelf } from './engineerOrder'
-import { currentQuarterPeriod, quarterOptions } from './periods'
+import { currentTaskPeriod, taskBoardParams } from './periods'
+import TaskPeriodFilter from './TaskPeriodFilter.vue'
 import TaskTimeline from './TaskTimeline.vue'
 import ExecutionClock from '@/components/ExecutionClock.vue'
 import VersionTimeline from '@/components/VersionTimeline.vue'
@@ -675,7 +677,8 @@ const route = useRoute()
 const router = useRouter()
 const data = ref<TaskScheduleData | null>(null)
 const loading = ref(false)
-const query = reactive<Record<string, unknown>>({ view: 'engineer', period: currentQuarterPeriod(), q: '', status: '' })
+const query = reactive<Record<string, unknown>>({ view: 'engineer', q: '', status: '' })
+const selectedPeriod = ref(currentTaskPeriod())
 const onlyOverdue = ref(false)
 const selectedIds = ref<number[]>([])
 const batchStatus = ref('')
@@ -959,15 +962,9 @@ async function openRouteSupplement(dataValue: TaskScheduleData) {
 
 async function reload() {
   if (props.materialsOnly) return
-  const params: Record<string, unknown> = { ...query }
+  const supplementTaskId = !routeActionHandled && route.query.action === 'supplement' ? Number(route.query.task_id) : undefined
+  const params = taskBoardParams(query, selectedPeriod.value, supplementTaskId)
   if (onlyOverdue.value) params.overdue = '1'
-  if (!routeActionHandled && route.query.action === 'supplement') {
-    const taskId = Number(route.query.task_id)
-    if (Number.isInteger(taskId) && taskId > 0) {
-      params.task_id = taskId
-      params.period = ''
-    }
-  }
   loading.value = true
   try {
     const result = await fetchTaskSchedule(params as never)
@@ -1062,15 +1059,10 @@ async function openInline(t: TaskScheduleItem) {
   inlineForm.status = t.status
   inlineForm.assignee_id = t.assignee_id
   inlineForm.participant_user_ids = [...(t.participant_user_ids || [])]
-  const today = todayString()
-  const contractStart = t.planned_start || t.planned_end || today
-  const contractEnd = t.planned_end || t.planned_start || today
-  inlineContractRange.value = [contractStart, contractEnd]
-  inlineContractChanged.value = !t.planned_start || !t.planned_end
-  const start = t.scheduled_start || t.scheduled_end || today
-  const end = t.scheduled_end || t.scheduled_start || today
-  inlineScheduleRange.value = [start, end]
-  inlineScheduleChanged.value = !t.scheduled_start || !t.scheduled_end
+  inlineContractRange.value = [t.planned_start || '', t.planned_end || '']
+  inlineContractChanged.value = false
+  inlineScheduleRange.value = [t.scheduled_start || '', t.scheduled_end || '']
+  inlineScheduleChanged.value = false
   inlineVisitAt.value = t.visit_at ? t.visit_at.replace(' ', 'T') : ''
   await loadRecord()
 }
@@ -1553,7 +1545,6 @@ onMounted(() => {
 .kpi-value { font-size: 20px; font-weight: 700; }
 .kpi-label { font-size: 12px; color: var(--itsm-text-muted); }
 .filter-card { margin-bottom: 12px; }
-.period-filter { flex-wrap: wrap; }
 .filter-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .batch-bar {
   display: flex; gap: 8px; align-items: center; padding: 8px 12px; margin-bottom: 12px;
@@ -1659,12 +1650,14 @@ onMounted(() => {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;
 }
 .task-range { white-space: nowrap; margin-left: auto; }
-.task-schedule-summary {
+.task-customer, .task-schedule-summary {
   margin-top: 2px; padding-left: 20px; color: var(--itsm-text-muted);
   font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .task-line2.with-check,
+.task-customer.with-check,
 .task-schedule-summary.with-check { padding-left: 42px; }
+.task-card.expanded .task-customer { white-space: normal; overflow-wrap: anywhere; }
 .task-timing {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
   margin-top: 7px; padding: 7px 8px;

@@ -33,6 +33,29 @@ from utils.business_time import (
 _BEIJING = timezone(timedelta(hours=8))
 
 
+def filter_task_period(query, start_from=None, start_to=None):
+    """期间看板按任务期限相交筛选；未安排日期时回退到合同时效。
+
+    单侧日期按该日处理，不跨任务期限/合同时效拼接区间。
+    两类日期全空时仅在不限定期间的“全部”中显示。
+    """
+    if not start_from and not start_to:
+        return query
+    start = db.func.coalesce(
+        InspectionTask.scheduled_start, InspectionTask.scheduled_end,
+        InspectionTask.planned_start, InspectionTask.planned_end,
+    )
+    end = db.func.coalesce(
+        InspectionTask.scheduled_end, InspectionTask.scheduled_start,
+        InspectionTask.planned_end, InspectionTask.planned_start,
+    )
+    if start_from:
+        query = query.filter(end >= start_from)
+    if start_to:
+        query = query.filter(start <= start_to)
+    return query
+
+
 def task_member_query(user):
     """Resolve legacy inspector IDs through Inspector.user_id, never as user IDs."""
     from utils.customer_scope import apply_customer_scope
