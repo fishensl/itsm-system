@@ -87,4 +87,3 @@ def test_late_write_failure_rolls_back_changes_and_audits(app, historical_tasks)
             event.remove(db.engine, 'before_cursor_execute', fail_last_write)
         assert InspectionTask.query.filter_by(status=TASK_DONE).count() == 34
         assert AuditLog.query.count() == before
-
