@@ -39,6 +39,12 @@ def render() -> str:
             f'{_json(definition["tags"])}',
             '',
         ])
+        if 'labels' in definition:
+            lines.extend([
+                f'export const {export_name}_LABEL: Record<string, string> = '
+                f'{_json(definition["labels"])}',
+                '',
+            ])
     return '\n'.join(lines)
 
 

@@ -10,7 +10,7 @@
     <div v-loading="loading" class="field-cards">
       <article v-for="item in entries" :key="`${item.kind}-${item.id}`" class="field-card">
         <h4>{{ item.kind === 'ticket' ? '工单 · ' : '' }}{{ item.title }}</h4>
-        <p>{{ item.customer_name }} · {{ item.status }}</p>
+        <p>{{ item.customer_name }} · {{ item.kind === 'task' ? taskStatusLabel(item.status) : item.status }}</p>
         <p>计划实施：{{ item.scheduled_start || '未设置' }}{{ item.scheduled_end ? ` 至 ${item.scheduled_end}` : '' }}</p>
         <ExecutionClock :execution="item.execution" :kind="item.kind" :entity-id="item.id" @changed="load" />
         <details v-if="item.kind === 'task' && item.execution.source !== 'personal'"><summary>任务级历史 / 阶段核对</summary><TaskTimeline :task="item" @changed="load" /></details>
@@ -29,6 +29,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, defineAsyncComponent } from 'vue'
 import request from '@/utils/request'
+import { taskStatusLabel } from '@/utils/status'
 import { useUserStore } from '@/stores/user'
 import ExecutionClock, { type PersonalExecution } from './ExecutionClock.vue'
 import TaskTimeline from '@/views/taskSchedule/TaskTimeline.vue'

@@ -51,6 +51,17 @@ export const TASK_STATUS_TAG: Record<string, TagType> = {
   "合同审批": "danger"
 }
 
+export const TASK_STATUS_LABEL: Record<string, string> = {
+  "待执行": "待安排",
+  "已安排": "已安排",
+  "执行中": "执行中",
+  "待审核": "待审核",
+  "退回修改": "退回修改",
+  "已完成": "已完成",
+  "已取消": "已取消",
+  "合同审批": "合同审批"
+}
+
 export const REVIEW_STATUS = {
   "DRAFT": "",
   "PENDING": "待审核",

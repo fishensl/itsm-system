@@ -88,6 +88,9 @@ TASK_STATUS_TAG = {
     TASK_RUNNING: 'primary', TASK_REVIEWING: 'warning', TASK_RETURNED: 'danger',
     TASK_DONE: 'success', TASK_CANCELLED: 'info', TASK_CONTRACT_REVIEW: 'danger',
 }
+# 待指派/排期的任务统一展示为“待安排”；保留原存储值兼容历史与接口。
+TASK_STATUS_LABEL = {status: status for status in TASK_STATUS_TAG}
+TASK_STATUS_LABEL[TASK_PENDING] = '待安排'
 
 # ==================== 巡检记录审核状态 ====================
 REVIEW_DRAFT = ''           # 草稿（未提交）
@@ -209,6 +212,7 @@ STATUS_CATALOG = {
             'CONTRACT_REVIEW': TASK_CONTRACT_REVIEW,
         },
         'tags': TASK_STATUS_TAG,
+        'labels': TASK_STATUS_LABEL,
     },
     'REVIEW_STATUS': {
         'values': {

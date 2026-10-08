@@ -209,6 +209,13 @@ def _effective_request_args(args):
     return args, args.get('period', '')
 
 
+def _period_today():
+    """与浏览器季度快捷选项一致，使用北京时间确定当前年份/季度。"""
+    from datetime import datetime
+    from utils.business_time import BEIJING
+    return datetime.now(BEIJING).date()
+
+
 def _apply_filters(query, args):
     """筛选条参数 → SQL filter"""
     import calendar
@@ -220,13 +227,13 @@ def _apply_filters(query, args):
     start_from_raw = args.get('start_from', '')
     start_to_raw = args.get('start_to', '')
     if period and not start_from_raw and not start_to_raw:
-        today = date.today()
+        today = _period_today()
         if period == 'this_month':
             start_from_raw = today.replace(day=1).isoformat()
             last = calendar.monthrange(today.year, today.month)[1]
             start_to_raw = today.replace(day=last).isoformat()
-        elif period == 'this_quarter':
-            qm = (today.month - 1) // 3
+        elif period in ('this_quarter', 'quarter_1', 'quarter_2', 'quarter_3', 'quarter_4'):
+            qm = (today.month - 1) // 3 if period == 'this_quarter' else int(period[-1]) - 1
             sm, em = qm * 3 + 1, qm * 3 + 3
             start_from_raw = date(today.year, sm, 1).isoformat()
             start_to_raw = date(today.year, em,

@@ -1,5 +1,5 @@
 ﻿<template>
-  <div class="page-container">
+  <div class="page-container" :class="{ 'task-board-page': !materialsOnly }">
     <template v-if="!materialsOnly">
     <div class="page-header">
       <h2 class="page-title">任务安排</h2>
@@ -32,7 +32,7 @@
           <el-select v-model="exportStatuses" multiple collapse-tags collapse-tags-tooltip
             clearable placeholder="全部状态" class="w-full">
             <el-option v-for="status in exportStatusOptions" :key="status"
-              :label="status" :value="status" />
+              :label="taskStatusLabel(status)" :value="status" />
           </el-select>
         </el-form-item>
         <el-alert type="info" :closable="false" show-icon
@@ -62,9 +62,9 @@
           <el-radio-button value="status">按状态</el-radio-button>
           <el-radio-button value="engineer">按工程师</el-radio-button>
         </el-radio-group>
-        <el-radio-group v-model="query.period" size="small" @change="reload">
+        <el-radio-group v-model="query.period" class="period-filter" size="small" aria-label="任务期间" @change="reload">
           <el-radio-button value="this_month">当月</el-radio-button>
-          <el-radio-button value="this_quarter">本季</el-radio-button>
+          <el-radio-button v-for="quarter in quarterOptions" :key="quarter.value" :value="quarter.value">{{ quarter.label }}</el-radio-button>
           <el-radio-button value="this_year">本年</el-radio-button>
           <el-radio-button value="">全部</el-radio-button>
         </el-radio-group>
@@ -92,7 +92,7 @@
       <span>已选 {{ selectedIds.length }} 项</span>
       <el-select v-model="batchStatus" placeholder="批量改状态" size="small" style="width: 140px"
         @change="runBatch('status', batchStatus)">
-        <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.CANCELLED]" :key="s" :label="s" :value="s" />
+        <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.CANCELLED]" :key="s" :label="taskStatusLabel(s)" :value="s" />
       </el-select>
       <el-select v-model="batchAssignee" placeholder="批量指派" clearable filterable size="small" style="width: 160px"
         @change="runBatch('assign', batchAssignee)">
@@ -103,13 +103,13 @@
     </div>
 
     <!-- 按状态视图 -->
-    <div v-if="data?.view === 'status'" class="board-cols">
+    <div v-if="data?.view === 'status'" class="board-cols" role="region" aria-label="按状态任务看板" tabindex="0">
       <div v-for="st in [TASK_STATUS.CONTRACT_REVIEW, TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.RUNNING, TASK_STATUS.RETURNED, TASK_STATUS.REVIEWING, TASK_STATUS.DONE]" :key="st" class="board-col">
         <div class="col-head" :class="`col-${st}`">
-          {{ st }}
+          {{ taskStatusLabel(st) }}
           <span class="col-count">{{ data.status_groups?.[st]?.length || 0 }}</span>
         </div>
-        <div class="col-body">
+        <div class="col-body" role="region" :aria-label="`${taskStatusLabel(st)}任务`" tabindex="0">
           <el-checkbox v-if="bulkMode && (data.status_groups?.[st] || []).length" class="col-check"
             :model-value="selectedIds.length > 0 && (data.status_groups?.[st] || []).every((t) => selectedIds.includes(t.id))"
             @change="(v: boolean | string | number | undefined) => toggleCol(st, !!v)">
@@ -142,7 +142,7 @@
                   :disabled="t.status === TASK_STATUS.REVIEWING || t.status === TASK_STATUS.RETURNED || t.status === TASK_STATUS.CONTRACT_REVIEW"
                   :placeholder="t.status === TASK_STATUS.CONTRACT_REVIEW ? '合同审批中' : t.status === TASK_STATUS.REVIEWING ? '待审核中' : '状态'">
                   <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.DONE, TASK_STATUS.CANCELLED]"
-                    :key="s" :label="s" :value="s" :disabled="s === TASK_STATUS.DONE" />
+                    :key="s" :label="taskStatusLabel(s)" :value="s" :disabled="s === TASK_STATUS.DONE" />
                 </el-select>
               </template>
               <span v-else class="task-assignee">{{ t.assignee_name || '未指派' }}</span>
@@ -232,7 +232,7 @@
     </div>
 
     <!-- 按工程师视图 -->
-    <div v-else-if="data?.view === 'engineer'" ref="boardRef" class="board-cols">
+    <div v-else-if="data?.view === 'engineer'" ref="boardRef" class="board-cols" role="region" aria-label="按工程师任务看板" tabindex="0">
       <div v-for="e in engineerColumns" :key="e.id" class="board-col"
         :class="{ 'board-col-me': e.id === user.user?.id }">
         <div class="col-head col-engineer">
@@ -240,7 +240,7 @@
           <span v-if="e.id === user.user?.id" class="me-badge">我</span>
           <span class="col-count">{{ data.engineer_groups?.[String(e.id)]?.length || 0 }}</span>
         </div>
-        <div class="col-body">
+        <div class="col-body" role="region" :aria-label="`${e.name}任务`" tabindex="0">
           <div v-for="t in data.engineer_groups?.[String(e.id)] || []" :key="t.id" class="task-card"
             :class="{ overdue: t.overdue, selected: selectedIds.includes(t.id), expanded: expandedId === t.id }">
             <div class="task-line" @click="openInline(t)">
@@ -268,7 +268,7 @@
                   :disabled="t.status === TASK_STATUS.REVIEWING || t.status === TASK_STATUS.RETURNED || t.status === TASK_STATUS.CONTRACT_REVIEW"
                   :placeholder="t.status === TASK_STATUS.CONTRACT_REVIEW ? '合同审批中' : t.status === TASK_STATUS.REVIEWING ? '待审核中' : '状态'">
                   <el-option v-for="s in [TASK_STATUS.PENDING, TASK_STATUS.SCHEDULED, TASK_STATUS.DONE, TASK_STATUS.CANCELLED]"
-                    :key="s" :label="s" :value="s" :disabled="s === TASK_STATUS.DONE" />
+                    :key="s" :label="taskStatusLabel(s)" :value="s" :disabled="s === TASK_STATUS.DONE" />
                 </el-select>
               </template>
               <span v-else class="task-assignee">{{ t.assignee_name || '未指派' }}</span>
@@ -628,7 +628,7 @@ import FilePreview from '@/components/FilePreview.vue'
 import AdaptivePreviewDialog from '@/components/AdaptivePreviewDialog.vue'
 import { useUserStore } from '@/stores/user'
 import { useUiStore } from '@/stores/ui'
-import { TASK_STATUS, REVIEW_STATUS } from '@/utils/status'
+import { TASK_STATUS, REVIEW_STATUS, taskStatusLabel } from '@/utils/status'
 import { handleExportResult } from '@/utils/export'
 import {
   EMPTY_WORK_CALENDAR,
@@ -637,6 +637,7 @@ import {
   type WorkCalendarData,
 } from '@/utils/workCalendar'
 import { orderEngineersForSelf } from './engineerOrder'
+import { currentQuarterPeriod, quarterOptions } from './periods'
 import TaskTimeline from './TaskTimeline.vue'
 import ExecutionClock from '@/components/ExecutionClock.vue'
 import VersionTimeline from '@/components/VersionTimeline.vue'
@@ -674,7 +675,7 @@ const route = useRoute()
 const router = useRouter()
 const data = ref<TaskScheduleData | null>(null)
 const loading = ref(false)
-const query = reactive<Record<string, unknown>>({ view: 'engineer', period: 'this_quarter', q: '', status: '' })
+const query = reactive<Record<string, unknown>>({ view: 'engineer', period: currentQuarterPeriod(), q: '', status: '' })
 const onlyOverdue = ref(false)
 const selectedIds = ref<number[]>([])
 const batchStatus = ref('')
@@ -876,7 +877,7 @@ const kpiCards = computed(() => {
   const k = data.value?.kpi
   if (!k) return []
   const statusCards = [
-    { key: 'pending', label: TASK_STATUS.PENDING, value: k.pending, cls: 'warning', status: TASK_STATUS.PENDING },
+    { key: 'pending', label: taskStatusLabel(TASK_STATUS.PENDING), value: k.pending, cls: 'warning', status: TASK_STATUS.PENDING },
     { key: 'scheduled', label: TASK_STATUS.SCHEDULED, value: k.scheduled, cls: 'scheduled', status: TASK_STATUS.SCHEDULED },
     { key: 'running', label: TASK_STATUS.RUNNING, value: k.running, cls: 'primary', status: TASK_STATUS.RUNNING },
     { key: 'reviewing', label: TASK_STATUS.REVIEWING, value: k.reviewing, cls: 'info', status: TASK_STATUS.REVIEWING },
@@ -1515,9 +1516,16 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.task-board-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+.task-board-page > :not(.board-cols) { flex-shrink: 0; }
 .kpi-row {
   display: grid;
-  grid-template-columns: repeat(10, minmax(100px, 1fr));
+  grid-template-columns: repeat(11, minmax(80px, 1fr));
   gap: 8px;
   margin-bottom: 12px;
   overflow-x: auto;
@@ -1545,18 +1553,24 @@ onMounted(() => {
 .kpi-value { font-size: 20px; font-weight: 700; }
 .kpi-label { font-size: 12px; color: var(--itsm-text-muted); }
 .filter-card { margin-bottom: 12px; }
+.period-filter { flex-wrap: wrap; }
 .filter-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .batch-bar {
   display: flex; gap: 8px; align-items: center; padding: 8px 12px; margin-bottom: 12px;
   background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-5);
   border-radius: 8px; font-size: 13px;
 }
-.board-cols { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; }
+.board-cols {
+  display: flex; flex: 1 1 0; gap: 12px; align-items: stretch;
+  min-height: 220px; overflow-x: auto; overflow-y: hidden;
+}
 .board-col {
   flex: 1; min-width: 310px; border: 1px solid var(--itsm-border); border-radius: 10px;
+  display: flex; flex-direction: column; min-height: 0;
   background: var(--itsm-card-bg); overflow: hidden;
 }
 .col-head {
+  flex-shrink: 0;
   padding: 8px 12px; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px;
 }
 .col-待执行 { color: var(--el-color-warning); border-bottom: 3px solid var(--el-color-warning); }
@@ -1582,7 +1596,13 @@ onMounted(() => {
 }
 .col-count { font-size: 12px; color: var(--itsm-text-muted); }
 .col-check { margin: 6px 12px; }
-.col-body { padding: 6px 10px 12px; min-height: 80px; }
+.col-body {
+  flex: 1 1 0; min-height: 0; padding: 6px 10px 12px;
+  overflow-y: auto; overscroll-behavior-y: contain;
+}
+.board-cols:focus-visible, .col-body:focus-visible {
+  outline: 2px solid var(--el-color-primary); outline-offset: -2px;
+}
 .upload-hint { color: var(--el-color-warning); font-size: 12px; }
 .preview-body { width: 100%; height: 100%; min-height: 0; }
 .preview-name { float: left; font-size: 12px; color: var(--el-text-color-secondary); line-height: 32px; }
@@ -1781,6 +1801,8 @@ onMounted(() => {
   padding-top: 8px; flex-wrap: nowrap;
 }
 @media (max-width: 767px) {
+  /* 底部导航包含按钮内边距，横向滚动条须完整留在导航上方。 */
+  .task-board-page { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
   .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; }
   .kpi-card { padding: 8px 2px; }
   .kpi-value { font-size: 18px; }

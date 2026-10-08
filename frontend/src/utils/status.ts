@@ -5,6 +5,11 @@
 export * from './status.generated'
 
 import type { TagType } from './status.generated'
+import { TASK_STATUS_LABEL } from './status.generated'
+
+export function taskStatusLabel(status: string): string {
+  return TASK_STATUS_LABEL[status] ?? status
+}
 
 export const TICKET_PRIORITY_TAG: Record<string, TagType> = {
   紧急: 'danger',

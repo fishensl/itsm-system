@@ -47,6 +47,8 @@ class TestDashboardTaskScope:
         r = admin_client.get('/api/dashboard/overview')
         titles = [t['title'] for t in r.get_json()['data']['my_tasks']]
         assert '未指派任务' in titles
+        pending = next(t for t in r.get_json()['data']['my_tasks'] if t['title'] == '未指派任务')
+        assert '待安排' in pending['sub']
         assert '他人任务' in titles
         assert '已完成任务' not in titles
 

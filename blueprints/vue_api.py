@@ -385,7 +385,7 @@ def api_dashboard_overview():
             my_tasks.append({
                 'type_label': '巡检', 'type_color': 'primary',
                 'title': t.title,
-                'sub': f"{customer_map.get(t.customer_id, '-')} · {t.status} · {t.task_type}",
+                'sub': f"{customer_map.get(t.customer_id, '-')} · {_const.TASK_STATUS_LABEL.get(t.status, t.status)} · {t.task_type}",
                 'url': '/app/task-schedule',
                 'time': (t.planned_start.strftime('%m-%d') if t.planned_start else '') + '~' +
                         (t.planned_end.strftime('%m-%d') if t.planned_end else ''),
