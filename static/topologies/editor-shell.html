@@ -214,6 +214,9 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", san
         // 权限：保存/导入按钮按 can_add/can_edit 显示
         if (data.can_add || data.can_edit) document.getElementById('btnSave').style.display = '';
         if (data.can_add) document.getElementById('btnImportFile').style.display = '';
+        if (data.reused_online_id) {
+            setStatus('已打开同名在线图 #' + data.reused_online_id);
+        }
     }
 
     function initDrawioIframe(data) {
@@ -428,8 +431,13 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", san
             return;
         }
         pendingExport = exportQueue.shift();
-        post({action: 'export', format: pendingExport,
-              scale: pendingExport === 'png' ? 2 : 1, border: 8});
+        var opts = {action: 'export', format: pendingExport,
+                    scale: pendingExport === 'png' ? 2 : 1};
+        if (pendingExport === 'png' || pendingExport === 'svg') {
+            opts.border = 0;
+            opts.background = '#FFFFFF';
+        }
+        post(opts);
     }
     function updateExportStatus() {
         if (exportQueue.length > 0 || pendingExport) {
@@ -510,6 +518,10 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", san
             setStatus('正在导出 ' + fmt.toUpperCase() + '…', true);
             var opts = {action: 'export', format: fmt};
             if (fmt === 'png') opts.scale = 2;
+            if (fmt === 'png' || fmt === 'svg') {
+                opts.border = 0;
+                opts.background = '#FFFFFF';
+            }
             post(opts);
         });
     });

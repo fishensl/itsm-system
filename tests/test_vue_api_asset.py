@@ -6,8 +6,10 @@
 """
 import io
 import os
+from datetime import datetime
 
 import pytest
+from sqlalchemy import text
 
 from models import db, Customer, Device, Rack, RackInstall, Topology, User
 from models.user import customer_engineers
@@ -50,7 +52,7 @@ def seed(app):
         db.session.commit()
         yield {'c1': c1.id, 'c2': c2.id, 'd1': d1.id, 'd2': d2.id,
                'r1': r1.id, 'r2': r2.id, 'i1': i1.id, 'i2': i2.id,
-               't1': t1.id, 't3': t3.id}
+               't1': t1.id, 't2': t2.id, 't3': t3.id}
 
 
 # ==================== 机柜 ====================
@@ -386,6 +388,47 @@ class TestTopologyList:
         assert item['source'] == 'upload'
         assert 'updated_at' in item
 
+    def test_same_name_online_diagrams_are_separate_rows(self, admin_client, seed):
+        draw_ids = []
+        for _ in range(2):
+            created = admin_client.post('/api/topologies', json={
+                'name': '核心网络', 'customer_id': seed['c1'], 'source': 'draw',
+                'template_type': 'network'})
+            assert created.status_code == 200
+            draw_ids.append(created.get_json()['data']['id'])
+
+        items = admin_client.get('/api/topologies').get_json()['data']['items']
+        draw_rows = [row for row in items
+                     if row['name'] == '核心网络' and row['source'] == 'draw']
+        assert {row['id'] for row in draw_rows} == set(draw_ids)
+        assert all(row['file_count'] == 1 for row in draw_rows)
+        upload_row = next(row for row in items
+                          if row['name'] == '核心网络' and row['source'] != 'draw')
+        assert upload_row['file_count'] == 2
+        assert len(items) == 4
+
+    def test_updated_at_is_beijing_time_of_latest_file(self, op_client, seed):
+        rows = [
+            (seed['t1'], datetime(2026, 10, 22, 8, 16), datetime(2026, 10, 22, 8, 16)),
+            (seed['t2'], datetime(2026, 10, 22, 8, 20), datetime(2026, 10, 22, 9, 5)),
+            (seed['t3'], None, datetime(2026, 10, 22, 10, 0)),
+        ]
+        for topo_id, created_at, updated_at in rows:
+            db.session.execute(
+                text('UPDATE topologies SET created_at=COALESCE(:created_at, created_at), '
+                     'updated_at=:updated_at WHERE id=:id'),
+                {'created_at': created_at, 'updated_at': updated_at, 'id': topo_id})
+        db.session.commit()
+        db.session.expire_all()
+
+        items = op_client.get('/api/topologies').get_json()['data']['items']
+        upload_row = next(row for row in items if row['name'] == '核心网络')
+        assert upload_row['updated_at'] == '2026-10-22 17:05'
+        assert upload_row['created_at'] == '2026-10-22 16:16'
+        assert upload_row['files'][0]['created_at'] == '2026-10-22 16:16'
+        draw_row = next(row for row in items if row['name'] == '新建在线图')
+        assert draw_row['updated_at'] == '2026-10-22 18:00'
+
     def test_list_files_detail(self, op_client, seed):
         """列表行 files 明细与详情接口逐项一致（前端图标矩阵依赖）"""
         r = op_client.get('/api/topologies')
@@ -602,6 +645,70 @@ class TestTopologyTemplates:
         assert all(color in meeting_xml for color in (
             '#7030A0', '#C00000', '#70AD47', '#ED7D31', '#404040'))
         assert_compact_legend(legend_cells(meeting_xml))
+
+    def test_network_template_is_a4_portrait_white_page(self, app):
+        from xml.etree import ElementTree as ET
+
+        template_dir = os.path.join(app.root_path, 'static', 'templates')
+        with open(os.path.join(template_dir, 'standard-network-v1.drawio'),
+                  encoding='utf-8') as source:
+            model = ET.fromstring(source.read())
+
+        assert model.get('pageWidth') == '827'
+        assert model.get('pageHeight') == '1169'
+        assert (model.get('background') or '').upper() == '#FFFFFF'
+        root = model.find('root')
+        assert root is not None
+        assert root.find("mxCell[@id='canvas']") is None
+        assert root.find("mxCell[@id='symbols']") is None
+
+        page = root.find("mxCell[@id='page-background']")
+        assert page is not None
+        page_style = page.get('style') or ''
+        assert 'fillColor=#FFFFFF' in page_style
+        assert 'strokeColor=none' in page_style
+        assert 'locked=1' in page_style
+        assert 'selectable=0' in page_style
+        page_geom = page.find('mxGeometry')
+        assert [page_geom.get(key) for key in ('x', 'y', 'width', 'height')] == [
+            '0', '0', '827', '1169']
+
+        title = root.find("mxCell[@id='title']")
+        assert title is not None
+        title_style = title.get('style') or ''
+        assert 'fillColor=#EAF2F8' in title_style
+        assert 'strokeColor=none' in title_style
+        assert 'fontSize=20' in title_style
+        title_geom = title.find('mxGeometry')
+        assert [title_geom.get(key) for key in ('x', 'y', 'width', 'height')] == [
+            '0', '0', '827', '50']
+
+        layer = root.find("mxCell[@id='standard-legend']")
+        assert layer is not None
+        assert 'locked=1' not in (layer.get('style') or '')
+        legend_cells = [cell for cell in root
+                        if cell.get('parent') == 'standard-legend' and cell.get('id')]
+        assert len([cell for cell in legend_cells if cell.get('edge') == '1']) == 7
+        for cell in legend_cells:
+            style = cell.get('style') or ''
+            assert 'fontSize=12' in style
+            assert 'locked=1' not in style
+
+    def test_editor_meta_reuses_latest_same_name_online_diagram(
+            self, admin_client, seed):
+        draw_ids = []
+        for _ in range(2):
+            created = admin_client.post('/api/topologies', json={
+                'name': '核心网络', 'customer_id': seed['c1'], 'source': 'draw',
+                'template_type': 'network'})
+            assert created.status_code == 200
+            draw_ids.append(created.get_json()['data']['id'])
+
+        meta = admin_client.get(
+            f"/api/topologies/editor-meta?id=0&import={seed['t1']}").get_json()
+        assert meta['reused_online_id'] == draw_ids[-1]
+        assert meta['diagram_id'] == draw_ids[-1]
+        assert meta['import'] is None
 
     def test_topology_xml_security_validation(self, admin_client):
         response = admin_client.post('/topologies/api/diagram', json={

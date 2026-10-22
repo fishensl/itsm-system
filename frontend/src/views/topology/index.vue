@@ -43,6 +43,9 @@
             <template #cell-name="{ row }">
                 <div class="topo-name-row">
                   <b class="topo-name">{{ row.name }}</b>
+                  <el-tag v-if="row.source === 'draw'" size="small" type="primary" effect="plain">
+                    在线图
+                  </el-tag>
                   <span class="topo-icons">
                     <template v-for="f in row.files" :key="f.id">
                       <template v-for="a in fileActions(row, f)" :key="a.key">
@@ -207,7 +210,7 @@ const columns = computed<DataColumn[]>(() => [
   { key: 'name', label: label('name', '名称'), minWidth: 260, asTitle: true, ellipsis: false },
   { key: 'description', label: label('description', '描述'), minWidth: 160 },
   { key: 'upload_by', label: label('upload_by', '上传人'), width: 100 },
-  { key: 'created_at', label: label('created_at', '上传时间'), width: 140 },
+  { key: 'updated_at', label: label('updated_at', '更新时间'), width: 140 },
   { key: 'actions', label: '操作', width: 130, type: 'action', fixed: 'right', actions: [
     { label: '编辑', type: 'warning', link: true, perm: 'topology:edit',
       onClick: (row) => openEdit(row as unknown as TopologyItem) },
@@ -310,18 +313,18 @@ function fileActions(_row: Record<string, unknown>, f: TopologyFile): FileAction
     acts.push({ key: 'visio', icon: Files, cls: 'fi-visio',
       tip: '点击下载 Visio 文件', href: f.url, download: true })
     if (user.hasPerm('topology:add')) acts.push({ key: 'import', icon: EditPen, cls: 'fi-import',
-      tip: '导入此 Visio 文件在线编辑（Visio 导入较慢，建议先转为 .drawio 格式）',
+      tip: '导入此 Visio 文件在线编辑（同客户同名在线图直接打开）',
       onClick: () => importEdit(f) })
   } else if (f.file_type === 'drawio') {
     acts.push({ key: 'drawio', icon: Files, cls: 'fi-drawio',
       tip: '点击下载 drawio 文件', href: f.url, download: true })
     if (user.hasPerm('topology:add')) acts.push({ key: 'import', icon: EditPen, cls: 'fi-import',
-      tip: '导入此 drawio 文件在线编辑（另存为新在线图）', onClick: () => importEdit(f) })
+      tip: '导入此 drawio 文件在线编辑（同客户同名在线图直接打开）', onClick: () => importEdit(f) })
   } else if (f.file_type === 'image') {
     acts.push({ key: 'image', icon: Picture, cls: 'fi-image',
       tip: '点击预览图片', href: f.url })
     if (user.hasPerm('topology:add')) acts.push({ key: 'import', icon: EditPen, cls: 'fi-import',
-      tip: '以此图为底图在线绘制（另存为新在线图）', onClick: () => importEdit(f) })
+      tip: '以此图为底图在线绘制（同客户同名在线图直接打开）', onClick: () => importEdit(f) })
   } else {
     acts.push({ key: 'other', icon: Document, cls: 'fi-other',
       tip: '点击下载', href: f.url, download: true })

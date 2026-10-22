@@ -28,7 +28,7 @@ TOPOLOGY_TEMPLATE_CATALOG = {
     'standard-network-v1.drawio': {
         'name': '网络拓扑图标准模板',
         'description': (
-            '含标题栏、常用网络图形区和业务网线/光纤/WAN/VLAN/'
+            'A4 纵向整页白底，含标题栏和业务网线/光纤/WAN/VLAN/'
             '设备管理口线/HA/无线标准图例。'
         ),
         'category': 'network',
@@ -138,13 +138,26 @@ def api_editor_meta():
         base = request.host_url.rstrip('/')
         clibs = ';'.join('U' + quote(base + u, safe='') for u in stencil_urls)
 
-    # 导入模式：从已上传文件导入
+    # 导入模式：从已上传文件导入；同客户已有同名在线图时直接打开最新那条。
     import_info = None
+    diagram_id = request.args.get('id', 0, type=int)
+    reused_online_id = None
     import_topo_id = request.args.get('import', type=int)
     if import_topo_id:
         t = Topology.query.get_or_404(import_topo_id)
         _require_topology_customer(t.customer_id)
-        if t.file_path:
+        if (t.source or 'upload') != 'draw':
+            same_name = Topology.query.filter(
+                Topology.source == 'draw',
+                Topology.name == t.name,
+                (Topology.customer_id.is_(None) if t.customer_id is None
+                 else Topology.customer_id == t.customer_id),
+            ).order_by(Topology.id.desc()).first()
+            if same_name is not None:
+                reused_online_id = same_name.id
+                if not diagram_id:
+                    diagram_id = same_name.id
+        if not reused_online_id and t.file_path:
             fp_lower = (t.file_path or '').lower()
             if fp_lower.endswith(('.vsd', '.vsdx')):
                 import_type = 'visio'
@@ -165,7 +178,8 @@ def api_editor_meta():
 
     return jsonify({
         'ok': True,
-        'diagram_id': request.args.get('id', 0, type=int),
+        'diagram_id': diagram_id,
+        'reused_online_id': reused_online_id,
         'customers': all_customers,
         'regions': regions,
         'clibs': clibs,

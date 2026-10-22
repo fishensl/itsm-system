@@ -684,7 +684,7 @@ TOPOLOGY_FIELDS = (
     F('file_type', '拓扑图类型', width=110),
     F('file_name', '文件', min_width=160),
     F('upload_by', '上传人', width=100),
-    F('created_at', '上传时间', data_type='datetime', width=140, sortable=True),
+    F('updated_at', '更新时间', data_type='datetime', width=140, sortable=True),
 )
 
 NOTIFICATION_DELIVERY_FIELDS = (
@@ -907,7 +907,7 @@ ENTITY_SCHEMAS = {
         'form': tuple(item.key for item in RACK_INSTALL_FIELDS),
     }),
     'topology': EntitySchema('topology', '拓扑图', 'topology:view', TOPOLOGY_FIELDS, {
-        'list': ('name', 'description', 'upload_by', 'created_at'),
+        'list': ('name', 'description', 'upload_by', 'updated_at'),
         'detail': tuple(item.key for item in TOPOLOGY_FIELDS),
         'form': ('file_type', 'name', 'description', 'customer_name', 'region_name', 'file_name'),
     }),

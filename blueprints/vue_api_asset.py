@@ -9,7 +9,7 @@
 """
 import ipaddress
 import os
-from datetime import date
+from datetime import date, datetime
 
 from flask import request, url_for, current_app
 from flask_login import login_required, current_user
@@ -21,6 +21,7 @@ from models import db
 from utils.permission import require_permission
 from utils.operation_token import require_op_token
 from utils.upload import ALLOWED_IMAGE_EXT
+from utils.business_time import format_beijing
 
 # ==================== 机柜管理 ====================
 _U_OCCUPY_LEVEL = ((1.0, '已满', 'danger'), (0.8, '高', 'warning'),
@@ -484,6 +485,15 @@ def _topo_file_url(topology, kind, path):
     return url_for('vue_api.api_topology_file_download', topology_id=topology.id, kind=kind) if path else ''
 
 
+def _topo_time(value):
+    """拓扑时间统一按北京时间下发。"""
+    return format_beijing(value) if value else ''
+
+
+def _topo_latest_file(files):
+    return max(files, key=lambda f: f.updated_at or f.created_at or datetime.min)
+
+
 def _topo_file_payload(f):
     """单个拓扑图文件（列表行与详情共用，保证两处结构一致）"""
     return {
@@ -497,14 +507,36 @@ def _topo_file_payload(f):
         'vsdx': _topo_file_url(f, 'vsdx', f.vsdx_path),
         'svg': _topo_file_url(f, 'svg', f.svg_path),
         'upload_by': f.upload_by or '',
-        'created_at': f.created_at.strftime('%Y-%m-%d %H:%M') if f.created_at else '',
+        'created_at': _topo_time(f.created_at),
+    }
+
+
+def _topo_draw_payload(topology):
+    """在线图（source=draw）每条独立成行，不与同名上传文件合并。"""
+    return {
+        'id': topology.id,
+        'name': topology.name,
+        'customer_id': topology.customer_id,
+        'customer_name': _topo_cust_name(topology),
+        'type': topology.file_type or 'other',
+        'types': [topology.file_type or 'other'],
+        'file_count': 1,
+        'source': 'draw',
+        'template_type': topology.template_type or 'legacy',
+        'template_version': topology.template_version or 1,
+        'upload_by': topology.upload_by or '',
+        'has_thumbnail': bool(topology.thumbnail_path),
+        'files': [_topo_file_payload(topology)],
+        'created_at': _topo_time(topology.created_at),
+        'updated_at': _topo_time(topology.updated_at or topology.created_at),
     }
 
 
 def _topo_group_payload(name, files):
-    """相同 客户+名称 的多文件（image/pdf/visio/drawio）合并为一行"""
+    """上传文件按 客户+名称 合并为一行（在线图不参与合并）"""
     files_sorted = sorted(files, key=lambda x: (_FILE_TYPE_ORDER.get(x.file_type, 9), x.id))
     first = files_sorted[0]
+    latest = _topo_latest_file(files_sorted)
     return {
         'id': first.id,
         'name': name,
@@ -519,9 +551,8 @@ def _topo_group_payload(name, files):
         'upload_by': first.upload_by or '',
         'has_thumbnail': bool(first.thumbnail_path),
         'files': [_topo_file_payload(f) for f in files_sorted],
-        'created_at': first.created_at.strftime('%Y-%m-%d %H:%M') if first.created_at else '',
-        'updated_at': (first.updated_at or first.created_at)
-        .strftime('%Y-%m-%d %H:%M') if (first.updated_at or first.created_at) else '',
+        'created_at': _topo_time(first.created_at),
+        'updated_at': _topo_time(latest.updated_at or latest.created_at),
     }
 
 
@@ -540,11 +571,24 @@ def api_topology_list():
     if search:
         q = q.filter(_T.name.contains(search) | _T.description.contains(search))
     rows = q.order_by(_T.id.desc()).all()
-    # 按 客户+名称 分组（组内文件类型 icon 列表展示，逻辑同 SSR 列表）
+    # 上传文件按 客户+名称 合并；每条在线图（source=draw）单独成行。
     grouped = {}
+    order = []
     for t in rows:
-        grouped.setdefault((_topo_cust_name(t), t.name), []).append(t)
-    items = [_topo_group_payload(name, files) for (_, name), files in grouped.items()]
+        if t.source == 'draw':
+            order.append(('draw', t))
+            continue
+        key = (t.customer_id, t.name)
+        if key not in grouped:
+            grouped[key] = []
+            order.append(('upload', key))
+        grouped[key].append(t)
+    items = []
+    for kind, ref in order:
+        if kind == 'draw':
+            items.append(_topo_draw_payload(ref))
+        else:
+            items.append(_topo_group_payload(ref[1], grouped[ref]))
     total = len(items)
     items = items[(page - 1) * page_size: page * page_size]
     return ok({'items': items, 'total': total, 'page': page, 'page_size': page_size})
@@ -560,8 +604,12 @@ def api_topology_detail(topo_id):
         .get_or_404(topo_id)
     from utils.customer_scope import require_customer_access_when_enforced
     require_customer_access_when_enforced(current_user, t.customer_id)
-    group = [x for x in _T.query.options(joinedload(_T.customer_rel))
-             .filter(_T.name == t.name, _T.customer_id == t.customer_id).all()]
+    if (t.source or 'upload') == 'draw':
+        group = [t]
+    else:
+        group = [x for x in _T.query.options(joinedload(_T.customer_rel))
+                 .filter(_T.name == t.name, _T.customer_id == t.customer_id,
+                         db.or_(_T.source.is_(None), _T.source != 'draw')).all()]
     files = [_topo_file_payload(f) for f in sorted(
         group, key=lambda x: (_FILE_TYPE_ORDER.get(x.file_type, 9), x.id))]
     draw = [f for f in files if f['source'] == 'draw']
