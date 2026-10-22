@@ -487,7 +487,9 @@ onMounted(() => {
   fetchEntityMeta('topology')
     .then((result) => { metadata.value = result })
     .catch(() => { /* 兼容滚动发布期间的旧后端 */ })
-  fetchTopologyDicts().then((d) => (dicts.value = d)).catch(() => { /* toast */ })
+  fetchTopologyDicts()
+    .then((d) => { dicts.value = d })
+    .catch((e) => ui.toast((e as Error).message || '客户/地区加载失败', 'error'))
   loadAll()
 })
 </script>

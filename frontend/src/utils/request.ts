@@ -23,8 +23,9 @@ const instance = axios.create({
 
 /** 提取后端统一契约中的业务错误，避免 4xx 只显示 Axios 状态码。 */
 export function apiErrorMessage(error: unknown): string {
-  const data = (error as AxiosError<ApiResponse>)?.response?.data
-  return typeof data?.message === 'string' ? data.message.trim() : ''
+  const data = (error as AxiosError<ApiResponse & { error?: string }>)?.response?.data
+  if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
+  return typeof data?.error === 'string' ? data.error.trim() : ''
 }
 
 // 请求拦截：非 GET 自动附加 Flask-WTF 所需的 X-CSRFToken

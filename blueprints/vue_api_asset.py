@@ -558,8 +558,8 @@ def api_topology_detail(topo_id):
     from models import Topology as _T
     t = _T.query.options(joinedload(_T.customer_rel), joinedload(_T.region_rel))\
         .get_or_404(topo_id)
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, t.customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, t.customer_id)
     group = [x for x in _T.query.options(joinedload(_T.customer_rel))
              .filter(_T.name == t.name, _T.customer_id == t.customer_id).all()]
     files = [_topo_file_payload(f) for f in sorted(
@@ -610,8 +610,8 @@ def api_topology_create():
         TEMPLATE_VERSION = 1
         template_type = 'legacy'
     customer_id = data.get('customer_id') or None
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, customer_id)
     t = _T(name=name,
            description=data.get('description') or '',
            customer_id=customer_id,
@@ -633,9 +633,9 @@ def api_topology_create():
 def api_topology_file_download(topology_id, kind):
     from flask import send_from_directory
     from models import Topology
-    from utils.customer_scope import require_customer_access
+    from utils.customer_scope import require_customer_access_when_enforced
     topology = Topology.query.get_or_404(topology_id)
-    require_customer_access(current_user, topology.customer_id)
+    require_customer_access_when_enforced(current_user, topology.customer_id)
     field = {'original': 'file_path', 'thumbnail': 'thumbnail_path', 'pdf': 'pdf_path',
              'vsdx': 'vsdx_path', 'svg': 'svg_path'}.get(kind)
     path = getattr(topology, field, '') if field else ''
@@ -650,10 +650,10 @@ def api_topology_file_download(topology_id, kind):
 @login_required
 @require_permission('topology:view')
 def api_topology_dicts():
-    """拓扑图下拉字典：客户 / 地区（客户按关联过滤，防枚举名单）"""
+    """拓扑图下拉字典：客户 / 地区（与列表范围一致，强制时才按关联过滤）"""
     from models import Region as _R
     from utils.customer_scope import customer_dropdown_options
-    customers = customer_dropdown_options(current_user)
+    customers = customer_dropdown_options(current_user, effective_scope=True)
     regions = [{'id': r.id, 'name': r.name} for r in _R.query.order_by(_R.name).all()]
     return ok({'customers': customers, 'regions': regions})
 
@@ -703,8 +703,8 @@ def api_topology_upload():
         f.stream.seek(0)
 
     customer_id = request.form.get('customer_id', type=int)
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, customer_id)
 
     upload_dir = os.path.join(current_app.root_path, 'static', 'uploads', 'topologies')
     os.makedirs(upload_dir, exist_ok=True)
@@ -748,8 +748,8 @@ def api_topology_upload():
 def api_topology_update(topo_id):
     from models import Topology as _T
     t = _T.query.get_or_404(topo_id)
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, t.customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, t.customer_id)
     data = request.get_json(silent=True) or {}
     if 'name' in data:
         name = (data.get('name') or '').strip()
@@ -760,7 +760,7 @@ def api_topology_update(topo_id):
         t.description = data.get('description') or ''
     if 'customer_id' in data:
         customer_id = data.get('customer_id') or None
-        require_customer_access(current_user, customer_id)
+        require_customer_access_when_enforced(current_user, customer_id)
         t.customer_id = customer_id
     if 'region_id' in data:
         t.region_id = data.get('region_id') or None
@@ -774,8 +774,8 @@ def api_topology_update(topo_id):
 def api_topology_delete(topo_id):
     from models import Topology as _T
     t = _T.query.get_or_404(topo_id)
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, t.customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, t.customer_id)
     db.session.delete(t)
     db.session.commit()
     return ok(None)
@@ -790,8 +790,8 @@ def api_topology_insert_standard_legend(topo_id):
     from utils.topology_templates import (
         TEMPLATE_VERSION, insert_standard_legend, normalize_template_type)
     t = _T.query.get_or_404(topo_id)
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, t.customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, t.customer_id)
     if t.source != 'draw':
         return fail('上传文件不支持插入在线图例', 400)
     if (t.template_type or 'legacy') != 'legacy':

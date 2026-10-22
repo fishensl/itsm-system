@@ -103,17 +103,31 @@ def require_customer_access(user, customer_id) -> None:
         abort(404)
 
 
+def require_customer_access_when_enforced(user, customer_id) -> None:
+    """与列表范围一致：观察期放行，强制模式恢复严格客户校验。
+
+    仅用于已按列表范围展示、但写入需要空客户的模块（当前为拓扑）。
+    """
+    if visible_customer_ids(user) is None:
+        return
+    require_customer_access(user, customer_id)
+
+
 def require_device_access(user, device) -> None:
     """对设备对象执行所属客户范围检查。"""
     require_customer_access(user, getattr(device, 'customer_id', None))
 
 
-def customer_dropdown_options(user):
-    """按已配置关联返回客户下拉候选；观测期也不扩大既有下拉范围。"""
+def customer_dropdown_options(user, effective_scope=False):
+    """返回客户下拉候选。
+
+    ``effective_scope=True`` 时与列表/详情使用同一生效范围：观察模式返回
+    全部客户，强制模式只返回关联客户。默认保持既有下拉的受限行为。
+    """
     from models import Customer
     from utils.customer_contract import contract_status
 
-    ids = _configured_customer_ids(user)
+    ids = visible_customer_ids(user) if effective_scope else _configured_customer_ids(user)
     query = Customer.query
     if ids is not None:
         query = query.filter(Customer.id.in_(ids))

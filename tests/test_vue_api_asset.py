@@ -477,6 +477,8 @@ class TestTopologyCrud:
             topology = Topology.query.get(seed['t3'])
             assert topology.template_type == 'network'
             assert '标准图例' in topology.diagram_xml
+            assert 'fontSize=12' in topology.diagram_xml
+            assert 'locked=1' not in topology.diagram_xml
         again = admin_client.post(
             f"/api/topologies/{seed['t3']}/insert-standard-legend",
             json={'template_type': 'network'})
@@ -539,6 +541,7 @@ class TestTopologyTemplates:
         assert by_name['网络拓扑图标准模板']['template_type'] == 'network'
         assert by_name['会议拓扑图标准模板']['template_type'] == 'meeting'
         assert all(item['template_version'] == 1 for item in body['items'])
+        assert all('?v=' in item['url'] for item in body['items'])
 
         template_dir = os.path.join(app.root_path, 'static', 'templates')
         with open(os.path.join(template_dir, by_name['网络拓扑图标准模板']['file']),
@@ -552,6 +555,40 @@ class TestTopologyTemplates:
         assert 'strokeColor=#70AD47' in network_xml
         assert 'dashPattern=4 4' in network_xml
         assert 'strokeColor=#ED7D31' in network_xml and 'edge="1"' in network_xml
+        assert 'id="legend-box"' not in network_xml
+
+        from xml.etree import ElementTree as ET
+
+        def legend_cells(xml_text):
+            model = ET.fromstring(xml_text)
+            root = model.find('root')
+            assert root is not None
+            layer = root.find("mxCell[@id='standard-legend']")
+            assert layer is not None
+            assert 'locked=1' not in (layer.get('style') or '')
+            return [node for node in root
+                    if node.get('parent') == 'standard-legend' and node.get('id')]
+
+        def assert_compact_legend(cells):
+            edges = [cell for cell in cells if cell.get('edge') == '1']
+            labels = [cell for cell in cells
+                      if cell.get('vertex') == '1' and cell.get('value')]
+            assert len(edges) == 7
+            assert len(labels) >= 7
+            for cell in edges + labels:
+                assert 'fontSize=12' in (cell.get('style') or '')
+                geometry = cell.find('mxGeometry')
+                assert geometry is not None
+                if cell.get('vertex') == '1':
+                    assert float(geometry.get('x', 0)) < 840
+                    assert float(geometry.get('y', 0)) < 100
+                else:
+                    points = geometry.findall('mxPoint')
+                    assert points
+                    assert all(float(point.get('y', 0)) < 100 for point in points)
+                    assert all(float(point.get('x', 0)) < 840 for point in points)
+
+        assert_compact_legend(legend_cells(network_xml))
 
         with open(os.path.join(template_dir, by_name['会议拓扑图标准模板']['file']),
                   encoding='utf-8') as source:
@@ -564,6 +601,7 @@ class TestTopologyTemplates:
         assert 'edge="1"' in meeting_xml
         assert all(color in meeting_xml for color in (
             '#7030A0', '#C00000', '#70AD47', '#ED7D31', '#404040'))
+        assert_compact_legend(legend_cells(meeting_xml))
 
     def test_topology_xml_security_validation(self, admin_client):
         response = admin_client.post('/topologies/api/diagram', json={

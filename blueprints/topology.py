@@ -20,8 +20,8 @@ topology_bp = Blueprint('topology', __name__)
 
 def _require_topology_customer(customer_id):
     """拓扑在线编辑与 Vue 列表共用客户数据范围。"""
-    from utils.customer_scope import require_customer_access
-    require_customer_access(current_user, customer_id)
+    from utils.customer_scope import require_customer_access_when_enforced
+    require_customer_access_when_enforced(current_user, customer_id)
 
 
 TOPOLOGY_TEMPLATE_CATALOG = {
@@ -69,6 +69,8 @@ def api_template_list():
         for fname, metadata in TOPOLOGY_TEMPLATE_CATALOG.items():
             f = os.path.join(tpl_dir, fname)
             if os.path.isfile(f):
+                with open(f, 'rb') as source:
+                    version = hashlib.sha256(source.read()).hexdigest()[:12]
                 items.append({
                     'name': metadata['name'],
                     'description': metadata['description'],
@@ -76,7 +78,7 @@ def api_template_list():
                     'template_type': metadata['template_type'],
                     'template_version': metadata['template_version'],
                     'file': fname,
-                    'url': url_for('static', filename='templates/' + fname),
+                    'url': url_for('static', filename='templates/' + fname, v=version),
                 })
     category_order = {'network': 0, 'meeting': 1}
     items.sort(key=lambda item: (category_order.get(item['category'], 2), item['name']))
@@ -102,9 +104,11 @@ def topology_editor(id):
     from flask import send_from_directory
     if id:
         _require_topology_customer(Topology.query.get_or_404(id).customer_id)
-    return send_from_directory(
+    response = send_from_directory(
         os.path.join(current_app.root_path, 'static', 'topologies'),
-        'editor-shell.html')
+        'editor-shell.html', max_age=0)
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
 
 
 @topology_bp.route('/api/topologies/editor-meta')
@@ -115,7 +119,7 @@ def api_editor_meta():
     import glob
     from urllib.parse import quote
     from utils.customer_scope import customer_dropdown_options
-    all_customers = customer_dropdown_options(current_user)
+    all_customers = customer_dropdown_options(current_user, effective_scope=True)
     regions = [{'id': r.id, 'name': r.name} for r in
                Region.query.order_by(Region.parent_id.is_(None).desc(),
                                      Region.parent_id, Region.sort_order, Region.id).all()]

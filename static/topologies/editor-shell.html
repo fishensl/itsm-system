@@ -102,6 +102,44 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", san
 (function() {
     'use strict';
 
+    var BUILTIN_LIBRARY_FILES = [
+        'fengong-network.drawio.xml',
+        'network-security.drawio.xml'
+    ];
+    var DRAWIO_DEFAULTS = {
+        defaultVertexStyle: {fontSize: '14', align: 'left'},
+        defaultEdgeStyle: {
+            edgeStyle: 'orthogonalEdgeStyle',
+            rounded: '0',
+            jettySize: 'auto',
+            orthogonalLoop: '1',
+            fontSize: '12'
+        }
+    };
+
+    function pruneDuplicateLibraries() {
+        try {
+            var raw = localStorage.getItem('.drawio-config');
+            if (!raw) return;
+            var config = JSON.parse(raw);
+            if (!config || !Array.isArray(config.customLibraries)) return;
+            var kept = config.customLibraries.filter(function(id) {
+                if (typeof id !== 'string') return true;
+                var rawId = id.charAt(0) === 'U' ? id.slice(1) : id;
+                var decoded = rawId;
+                try { decoded = decodeURIComponent(rawId); } catch (e) {}
+                return !BUILTIN_LIBRARY_FILES.some(function(name) {
+                    return rawId.indexOf(name) >= 0 || decoded.indexOf(name) >= 0;
+                });
+            });
+            if (kept.length !== config.customLibraries.length) {
+                config.customLibraries = kept;
+                localStorage.setItem('.drawio-config', JSON.stringify(config));
+            }
+        } catch (e) {}
+    }
+    pruneDuplicateLibraries();
+
     // ====== CSRF：壳页不在 base.html 的 fetch 包装内，需自行读 cookie 加头 ======
     function getCsrfToken() {
         var m = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
@@ -179,7 +217,7 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", san
     }
 
     function initDrawioIframe(data) {
-        var src = '/static/vendor/drawio/index.html?embed=1&proto=json&spin=1&lang=zh&sidebar=1&math=0&test=1';
+        var src = '/static/vendor/drawio/index.html?embed=1&proto=json&spin=1&lang=zh&sidebar=1&math=0&test=1&configure=1';
         // editor-meta has already encoded each U-prefixed URL. draw.io splits
         // the raw clibs value on literal semicolons before decoding each URL.
         if (data.clibs) src += '&clibs=' + data.clibs;
@@ -200,6 +238,10 @@ body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", san
         var msg = event.data;
         if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch (e) { return; } }
         if (!msg || !msg.event) return;
+        if (msg.event === 'configure') {
+            post({action: 'configure', config: DRAWIO_DEFAULTS});
+            return;
+        }
         if (msg.event === 'init') { onDrawioReady(); }
         else if (msg.event === 'save') { doSave(msg.xml); }
         else if (msg.event === 'export') { handleExport(msg); }
