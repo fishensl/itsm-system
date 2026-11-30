@@ -66,4 +66,13 @@ assets_import/
 # coding.md 进度状态（本机流程管理，不入库）
 .vibe/
 
-# opencode skills：全局 ~/.config/opencode/skills/ 存放，含生产敏感信息，禁止入库.opencode/skills/
+# opencode skills：全局 ~/.config/opencode/skills/ 存放，含生产敏感信息，禁止入库
+.opencode/
+.opencode/skills/
+
+# 本地 AI 代理与外部临时产物（禁止入库）
+.zcode/
+.artifacts/
+.ntm-mgmt-route-*/
+$null
+
